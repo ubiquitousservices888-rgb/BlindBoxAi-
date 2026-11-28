@@ -63,7 +63,7 @@ BEGIN
         NEW.approval_snapshot->>'media_sha256' = NEW.media_sha256 AND
         NEW.approval_snapshot->>'youtube_audience' IN ('made_for_kids','not_made_for_kids') AND
         jsonb_typeof(NEW.approval_snapshot->'channels') = 'object' AND
-        (NEW.approval_snapshot->'channels' - 'youtube' - 'tiktok') = '{}'::jsonb) IS NOT TRUE THEN
+        ((NEW.approval_snapshot->'channels') - 'youtube'::text - 'tiktok'::text) = '{}'::jsonb) IS NOT TRUE THEN
       RAISE EXCEPTION 'approval snapshot does not match queue identity' USING ERRCODE = '23514';
     END IF;
     FOREACH channel IN ARRAY ARRAY['youtube','tiktok'] LOOP
