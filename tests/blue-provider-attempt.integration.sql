@@ -23,18 +23,38 @@ DECLARE n integer;
 BEGIN
   PERFORM 1 FROM public.review_video_queue q
   WHERE q.research_run_id=p_run AND q.status='publishing' AND q.publishing_at=p_lease
-    AND q.publishing_at > clock_timestamp() - interval '45 minutes'
     AND q.approval_snapshot IS NOT NULL AND p_channel IN ('youtube','tiktok')
     AND (q.approval_snapshot->'channels') ? p_channel
-    AND NOT (q.buffer_post_ids ? p_channel)
+    AND NULLIF(btrim(q.buffer_post_ids->>p_channel),'') IS NULL
   FOR UPDATE;
-  IF NOT FOUND OR p_lease <= clock_timestamp() - interval '45 minutes' THEN RETURN false; END IF;
+  IF NOT FOUND THEN RETURN false; END IF;
   INSERT INTO public.blue_provider_attempt(research_run_id,channel,lease_token)
   VALUES (p_run,p_channel,p_lease) ON CONFLICT DO NOTHING;
   GET DIAGNOSTICS n=ROW_COUNT;
   RETURN n=1;
 END $$;
-REVOKE ALL ON FUNCTION public.reserve_blue_provider_attempt(text,text,timestamptz) FROM PUBLIC;
+-- Stand-ins for Supabase roles in this disposable cluster. Deliberately grant
+-- defaults first, then remove them to exercise explicit privilege revocation.
+CREATE ROLE anon NOLOGIN;
+CREATE ROLE authenticated NOLOGIN;
+CREATE ROLE service_role NOLOGIN;
+CREATE ROLE blue_receipt_verifier NOLOGIN;
+GRANT EXECUTE ON FUNCTION public.reserve_blue_provider_attempt(text,text,timestamptz) TO anon,authenticated;
+GRANT ALL ON public.blue_provider_attempt,public.blue_publication_receipt TO anon,authenticated;
+REVOKE ALL ON FUNCTION public.reserve_blue_provider_attempt(text,text,timestamptz) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON public.blue_provider_attempt,public.blue_publication_receipt FROM PUBLIC,anon,authenticated;
+GRANT USAGE ON SCHEMA public TO anon,authenticated,service_role,blue_receipt_verifier;
+GRANT EXECUTE ON FUNCTION public.reserve_blue_provider_attempt(text,text,timestamptz) TO service_role;
+GRANT SELECT,UPDATE ON public.review_video_queue TO service_role;
+GRANT SELECT,INSERT ON public.blue_provider_attempt TO service_role;
+GRANT SELECT ON public.blue_publication_receipt TO service_role;
+GRANT SELECT,INSERT ON public.blue_publication_receipt TO blue_receipt_verifier;
+ALTER TABLE public.blue_provider_attempt ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.blue_publication_receipt ENABLE ROW LEVEL SECURITY;
+CREATE POLICY blue_attempt_service ON public.blue_provider_attempt TO service_role USING (true) WITH CHECK (true);
+CREATE POLICY blue_receipt_service_read ON public.blue_publication_receipt FOR SELECT TO service_role USING (true);
+CREATE POLICY blue_receipt_verifier_read ON public.blue_publication_receipt FOR SELECT TO blue_receipt_verifier USING (true);
+CREATE POLICY blue_receipt_verifier_insert ON public.blue_publication_receipt FOR INSERT TO blue_receipt_verifier WITH CHECK (true);
 -- A reservation is evidence of an ambiguous attempt, not a verified receipt.
 -- Never erase it, reclaim a held lease, or reopen a row with an unresolved attempt.
 CREATE FUNCTION public.blue_provider_attempt_immutable() RETURNS trigger
@@ -56,16 +76,13 @@ BEGIN
   IF OLD.status='publishing' AND NEW.status NOT IN ('publishing','approved','published','needs_reconciliation') THEN
     RAISE EXCEPTION 'invalid publishing exit' USING ERRCODE='23514';
   END IF;
-  IF OLD.status='publishing' AND NEW.status IN ('approved','published') AND
-    OLD.publishing_at <= clock_timestamp() - interval '45 minutes' THEN
-    RAISE EXCEPTION 'stale lease requires reconciliation' USING ERRCODE='23514';
-  END IF;
-  IF NOT NEW.buffer_post_ids @> OLD.buffer_post_ids THEN
+  IF EXISTS (SELECT 1 FROM jsonb_each_text(OLD.buffer_post_ids) AS prior(channel,id)
+    WHERE NULLIF(btrim(prior.id),'') IS NOT NULL AND NEW.buffer_post_ids->>prior.channel IS DISTINCT FROM prior.id) THEN
     RAISE EXCEPTION 'accepted receipt evidence is immutable' USING ERRCODE='23514';
   END IF;
   IF OLD.status='publishing' AND NEW.status IN ('approved','published') AND EXISTS (
     SELECT 1 FROM public.blue_provider_attempt a WHERE a.research_run_id=OLD.research_run_id
-    AND NOT (OLD.buffer_post_ids ? a.channel)
+    AND NULLIF(btrim(OLD.buffer_post_ids->>a.channel),'') IS NULL
   ) THEN
     RAISE EXCEPTION 'unresolved provider attempt requires reconciliation' USING ERRCODE='23514';
   END IF;
@@ -74,5 +91,5 @@ END $$;
 CREATE TRIGGER blue_provider_attempt_guard BEFORE UPDATE ON public.review_video_queue
 FOR EACH ROW EXECUTE FUNCTION public.blue_provider_attempt_guard();
 -- This row was approved by the preceding two-session test.
-UPDATE public.review_video_queue SET status='publishing',publishing_at=clock_timestamp()
+UPDATE public.review_video_queue SET status='publishing',publishing_at=clock_timestamp(),buffer_post_ids='{"youtube":null}'
 WHERE research_run_id='rv-6666666666666666' AND status='approved';

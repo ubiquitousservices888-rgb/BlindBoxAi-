@@ -212,9 +212,27 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.review_video_queue WHERE research_run_id='rv-3333333333333333' AND status='approved' AND approval_snapshot=s) THEN RAISE EXCEPTION 'FAIL retry transition'; END IF;
   RAISE NOTICE 'PASS retry transition preserves snapshot';
   UPDATE public.review_video_queue SET status='publishing' WHERE research_run_id='rv-3333333333333333';
+  BEGIN
+    UPDATE public.review_video_queue SET status='published' WHERE research_run_id='rv-3333333333333333';
+    RAISE EXCEPTION 'FAIL status-only publication';
+  EXCEPTION WHEN check_violation THEN
+    GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
+    IF msg IS DISTINCT FROM 'every approved channel needs a verified receipt before published' THEN RAISE EXCEPTION 'FAIL wrong receipt guard %', msg; END IF;
+    RAISE NOTICE 'PASS status-only publication refused';
+  END;
+  INSERT INTO public.blue_publication_receipt VALUES ('rv-3333333333333333','youtube','fixture-y','https://www.youtube.com/shorts/fixtureY','public_player',now());
+  BEGIN
+    UPDATE public.review_video_queue SET status='published' WHERE research_run_id='rv-3333333333333333';
+    RAISE EXCEPTION 'FAIL partial receipt publication';
+  EXCEPTION WHEN check_violation THEN
+    GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
+    IF msg IS DISTINCT FROM 'every approved channel needs a verified receipt before published' THEN RAISE EXCEPTION 'FAIL wrong partial receipt guard %', msg; END IF;
+    RAISE NOTICE 'PASS partial receipt publication refused';
+  END;
+  INSERT INTO public.blue_publication_receipt VALUES ('rv-3333333333333333','tiktok','fixture-t','https://www.tiktok.com/@fixture/video/123456','public_player',now());
   UPDATE public.review_video_queue SET status='published' WHERE research_run_id='rv-3333333333333333';
   IF (SELECT count(*) FROM public.review_video_queue WHERE status='published')<>2 THEN RAISE EXCEPTION 'FAIL publish or history'; END IF;
-  RAISE NOTICE 'PASS approved publishing and historical row preserved';
+  RAISE NOTICE 'PASS both synthetic verified receipts required and historical row preserved';
 END;
 $test$;
 \if :{?blue_race_setup}

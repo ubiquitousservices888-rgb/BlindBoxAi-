@@ -38,10 +38,10 @@ let fakeCreates = 0;
 try {
   // Both workers observed the same empty provider lookup. Only a successful
   // committed reservation permits the simulated create, never a mere lookup.
-  a.proc.stdin.write(`BEGIN;\n${reserve('youtube')}\nSELECT 'A_LOCKED';\n`);
+  a.proc.stdin.write(`BEGIN;\nSET LOCAL ROLE service_role;\n${reserve('youtube')}\nSELECT 'A_LOCKED';\n`);
   await until(() => a.stdout.includes('A_LOCKED'), 'session A did not reserve');
   assert.equal(a.stdout.trim(), 't\nA_LOCKED', a.stderr);
-  b.proc.stdin.end(`BEGIN;\n${reserve('youtube')}\nCOMMIT;\n`);
+  b.proc.stdin.end(`BEGIN;\nSET LOCAL ROLE service_role;\n${reserve('youtube')}\nCOMMIT;\n`);
   await until(() => query("SELECT count(*) FROM pg_stat_activity a JOIN pg_stat_activity b ON a.pid=ANY(pg_blocking_pids(b.pid)) WHERE a.application_name='blue_attempt_a' AND b.application_name='blue_attempt_b'") === '1', 'session B did not wait');
   a.proc.stdin.end('COMMIT;\n');
   await until(() => a.code !== undefined && b.code !== undefined, 'attempt sessions did not complete');
@@ -89,11 +89,27 @@ query(`UPDATE public.review_video_queue SET status='needs_reconciliation',publis
 assert.equal(query(reserve('tiktok')), 'f');
 refused(`UPDATE public.review_video_queue SET status='approved' WHERE research_run_id='${run}'`, 'reconciliation cannot reenter normal publishing');
 console.log('PASS ambiguous TikTok attempt is quarantined from normal claims');
-// Separate synthetic row with an expired lease and no provider attempt.
+// Separate synthetic row with an old lease that has not been revoked.
 const stale = 'rv-7777777777777777';
 query(`INSERT INTO public.review_video_queue(research_run_id,video_url,title,vertical,status,media_sha256) VALUES ('${stale}','https://example.invalid/stale.mp4','Reviewed title','other_collectible','ready_for_review',repeat('d',64))`);
 query(`UPDATE public.review_video_queue SET status='approved',approved_at=now(),approval_snapshot=(SELECT jsonb_set(jsonb_set(jsonb_set(snapshot,'{research_run_id}',to_jsonb('${stale}'::text)),'{video_url}',to_jsonb('https://example.invalid/stale.mp4'::text)),'{media_sha256}',to_jsonb(repeat('d',64))) FROM public.blue_race_expected) WHERE research_run_id='${stale}'`);
 query(`UPDATE public.review_video_queue SET status='publishing',publishing_at=clock_timestamp()-interval '46 minutes' WHERE research_run_id='${stale}'`);
-assert.equal(query(`SELECT public.reserve_blue_provider_attempt('${stale}','youtube',publishing_at) FROM public.review_video_queue WHERE research_run_id='${stale}'`), 'f');
-refused(`UPDATE public.review_video_queue SET status='approved' WHERE research_run_id='${stale}'`, 'stale lease requires reconciliation');
-console.log('PASS expired lease permits no create or automatic retry');
+assert.equal(query(`SELECT public.reserve_blue_provider_attempt('${stale}','youtube',publishing_at) FROM public.review_video_queue WHERE research_run_id='${stale}'`), 't');
+refused(`UPDATE public.review_video_queue SET publishing_at=clock_timestamp() WHERE research_run_id='${stale}'`, 'publishing lease cannot be reclaimed');
+query(`UPDATE public.review_video_queue SET buffer_post_ids='{"youtube":"slow-y","tiktok":"slow-t"}' WHERE research_run_id='${stale}'`);
+refused(`UPDATE public.review_video_queue SET status='published' WHERE research_run_id='${stale}'`, 'every approved channel needs a verified receipt before published');
+query(`SET ROLE blue_receipt_verifier; INSERT INTO public.blue_publication_receipt VALUES ('${stale}','youtube','slow-y','https://www.youtube.com/shorts/slowY','public_player',now()),('${stale}','tiktok','slow-t','https://www.tiktok.com/@fixture/video/654321','public_player',now())`);
+query(`UPDATE public.review_video_queue SET status='published' WHERE research_run_id='${stale}'`);
+assert.equal(query(`SELECT status FROM public.review_video_queue WHERE research_run_id='${stale}'`), 'published');
+console.log('PASS old unreclaimed lease can complete with both synthetic verified receipts');
+for (const role of ['anon','authenticated']) {
+  assert.equal(query(`SELECT has_function_privilege('${role}','public.reserve_blue_provider_attempt(text,text,timestamptz)','EXECUTE')`), 'f');
+  for (const table of ['blue_provider_attempt','blue_publication_receipt']) {
+    for (const privilege of ['SELECT','INSERT','UPDATE','DELETE']) assert.equal(query(`SELECT has_table_privilege('${role}','public.${table}','${privilege}')`), 'f');
+  }
+  refused(`SET ROLE ${role}; ${reserve('youtube')}`, 'permission denied for function reserve_blue_provider_attempt');
+  refused(`SET ROLE ${role}; INSERT INTO public.blue_provider_attempt(research_run_id,channel,lease_token) VALUES ('${run}','youtube','${lease}')`, 'permission denied for table blue_provider_attempt');
+}
+assert.equal(query("SELECT has_table_privilege('service_role','public.blue_publication_receipt','INSERT')"), 'f');
+refused(`SET ROLE service_role; INSERT INTO public.blue_publication_receipt VALUES ('${run}','youtube','fake','https://www.youtube.com/shorts/fake','public_player',now())`, 'permission denied for table blue_publication_receipt');
+console.log('PASS client roles cannot reserve or write proof; publisher cannot insert verified proof');

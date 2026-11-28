@@ -14,6 +14,24 @@ ALTER TABLE public.review_video_queue
 CREATE UNIQUE INDEX review_video_verified_media_unique
   ON public.review_video_queue (media_sha256) WHERE media_sha256 IS NOT NULL;
 
+-- Synthetic proof ledger: only a separately authorized verifier may insert.
+CREATE TABLE public.blue_publication_receipt (
+  research_run_id text NOT NULL REFERENCES public.review_video_queue(research_run_id),
+  channel text NOT NULL CHECK (channel IN ('youtube','tiktok')),
+  provider_post_id text NOT NULL CHECK (provider_post_id ~ '^[A-Za-z0-9_-]+$'),
+  public_url text NOT NULL,
+  proof_kind text NOT NULL CHECK (proof_kind='public_player'),
+  verified_at timestamptz NOT NULL,
+  PRIMARY KEY (research_run_id,channel),
+  UNIQUE (channel,provider_post_id), UNIQUE (channel,public_url),
+  CHECK ((channel='youtube' AND public_url ~ '^https://www[.]youtube[.]com/shorts/[A-Za-z0-9_-]+$') OR
+         (channel='tiktok' AND public_url ~ '^https://www[.]tiktok[.]com/@[A-Za-z0-9_.-]+/video/[0-9]+$'))
+);
+CREATE FUNCTION public.blue_receipt_immutable() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+BEGIN RAISE EXCEPTION 'verified publication receipt is immutable' USING ERRCODE='23514'; END $$;
+CREATE TRIGGER blue_receipt_immutable BEFORE UPDATE OR DELETE ON public.blue_publication_receipt
+FOR EACH ROW EXECUTE FUNCTION public.blue_receipt_immutable();
 CREATE FUNCTION public.review_video_blue_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $guard$
 DECLARE
@@ -69,6 +87,13 @@ BEGIN
     -- must still be enforced by the authorized publisher and receipt verifier.
     IF NEW.status = 'published' AND OLD.status NOT IN ('publishing','published') THEN
       RAISE EXCEPTION 'publishing transition required before published' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.status='published' AND OLD.status IS DISTINCT FROM 'published' AND EXISTS (
+      SELECT 1 FROM jsonb_object_keys(OLD.approval_snapshot->'channels') AS c(channel)
+      WHERE NOT EXISTS (SELECT 1 FROM public.blue_publication_receipt r
+        WHERE r.research_run_id=OLD.research_run_id AND r.channel=c.channel)
+    ) THEN
+      RAISE EXCEPTION 'every approved channel needs a verified receipt before published' USING ERRCODE='23514';
     END IF;
   END IF;
 
