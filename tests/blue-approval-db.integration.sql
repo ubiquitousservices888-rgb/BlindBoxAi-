@@ -17,7 +17,7 @@ INSERT INTO public.review_video_queue VALUES
 INSERT INTO public.review_video_queue (research_run_id,video_url,title,vertical,status,media_sha256)
 VALUES ('rv-3333333333333333','https://example.invalid/new.mp4','Reviewed title','other_collectible','ready_for_review',repeat('a',64));
 DO $test$
-DECLARE s jsonb; n integer; msg text; constraint_id text;
+DECLARE s jsonb; n integer; msg text; constraint_id text; denied_role text;
 BEGIN
   s := jsonb_build_object('schema_version',1,'research_run_id','rv-3333333333333333',
     'video_url','https://example.invalid/new.mp4','reviewed_title','Reviewed title',
@@ -253,7 +253,46 @@ BEGIN
     IF msg IS DISTINCT FROM 'receipt conflicts with accepted provider id' THEN RAISE EXCEPTION 'FAIL wrong receipt guard %', msg; END IF;
     RAISE NOTICE 'PASS mismatched receipt provider id refused';
   END;
+  FOREACH denied_role IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
+    BEGIN
+      EXECUTE format('SET LOCAL ROLE %I', denied_role);
+    INSERT INTO public.blue_publication_receipt VALUES ('rv-3333333333333333','youtube','fixture-y','https://www.youtube.com/shorts/fixtureY','public_player',now(),encode(sha256(convert_to(s::text,'UTF8')),'hex'),encode(sha256(convert_to(s->'channels'->'youtube'->>'caption','UTF8')),'hex'),repeat('a',64));
+      RAISE EXCEPTION 'FAIL unauthorized receipt insert: %', denied_role;
+    EXCEPTION WHEN insufficient_privilege THEN
+      GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
+      IF msg IS DISTINCT FROM 'permission denied for table blue_publication_receipt' THEN RAISE EXCEPTION 'FAIL wrong permission denial %', msg; END IF;
+      RAISE NOTICE 'PASS receipt insert refused for %', denied_role;
+    END;
+    RESET ROLE;
+  END LOOP;
+  SET LOCAL ROLE blue_receipt_verifier;
   INSERT INTO public.blue_publication_receipt VALUES ('rv-3333333333333333','youtube','fixture-y','https://www.youtube.com/shorts/fixtureY','public_player',now(),encode(sha256(convert_to(s::text,'UTF8')),'hex'),encode(sha256(convert_to(s->'channels'->'youtube'->>'caption','UTF8')),'hex'),repeat('a',64));
+  RESET ROLE;
+  RAISE NOTICE 'PASS restricted verifier inserted bound receipt';
+  BEGIN
+    UPDATE public.review_video_queue SET buffer_post_ids='{"youtube":"changed","tiktok":"fixture-t"}' WHERE research_run_id='rv-3333333333333333';
+    RAISE EXCEPTION 'FAIL changed accepted post id';
+  EXCEPTION WHEN check_violation THEN
+    GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
+    IF msg IS DISTINCT FROM 'accepted receipt evidence is immutable' THEN RAISE EXCEPTION 'FAIL wrong accepted post guard %', msg; END IF;
+    RAISE NOTICE 'PASS changed accepted post id refused after receipt';
+  END;
+  BEGIN
+    UPDATE public.review_video_queue SET buffer_post_ids='{"youtube":null,"tiktok":"fixture-t"}' WHERE research_run_id='rv-3333333333333333';
+    RAISE EXCEPTION 'FAIL cleared accepted post id';
+  EXCEPTION WHEN check_violation THEN
+    GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
+    IF msg IS DISTINCT FROM 'accepted receipt evidence is immutable' THEN RAISE EXCEPTION 'FAIL wrong accepted post guard %', msg; END IF;
+    RAISE NOTICE 'PASS cleared accepted post id refused after receipt';
+  END;
+  BEGIN
+    UPDATE public.review_video_queue SET buffer_post_ids='{"tiktok":"fixture-t"}' WHERE research_run_id='rv-3333333333333333';
+    RAISE EXCEPTION 'FAIL removed accepted post id';
+  EXCEPTION WHEN check_violation THEN
+    GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
+    IF msg IS DISTINCT FROM 'accepted receipt evidence is immutable' THEN RAISE EXCEPTION 'FAIL wrong accepted post guard %', msg; END IF;
+    RAISE NOTICE 'PASS removed accepted post id refused after receipt';
+  END;
   BEGIN
     UPDATE public.review_video_queue SET status='published' WHERE research_run_id='rv-3333333333333333';
     RAISE EXCEPTION 'FAIL partial receipt publication';

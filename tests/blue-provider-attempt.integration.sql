@@ -63,10 +63,6 @@ BEGIN
   IF OLD.status='publishing' AND NEW.status NOT IN ('publishing','approved','published','needs_reconciliation') THEN
     RAISE EXCEPTION 'invalid publishing exit' USING ERRCODE='23514';
   END IF;
-  IF EXISTS (SELECT 1 FROM jsonb_each_text(OLD.buffer_post_ids) AS prior(channel,id)
-    WHERE NULLIF(btrim(prior.id),'') IS NOT NULL AND NEW.buffer_post_ids->>prior.channel IS DISTINCT FROM prior.id) THEN
-    RAISE EXCEPTION 'accepted receipt evidence is immutable' USING ERRCODE='23514';
-  END IF;
   IF OLD.status='publishing' AND NEW.status IN ('approved','published') AND EXISTS (
     SELECT 1 FROM public.blue_provider_attempt a WHERE a.research_run_id=OLD.research_run_id
     AND NULLIF(btrim(OLD.buffer_post_ids->>a.channel),'') IS NULL

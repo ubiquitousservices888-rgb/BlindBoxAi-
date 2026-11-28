@@ -128,6 +128,17 @@ export async function reconcilePublicVideoUrls({ inventory, token, organizationI
   return receipts;
 }
 
+// Public CI logs retain actionable inventory ordinals and controlled reasons,
+// never the private run ID, provider ID, media URL, digest, or caption.
+export function receiptDiagnosticRows(receipts) {
+  return receipts.map((receipt, index) => ({
+    row: Math.floor(index / 2) + 1,
+    channel: ["youtube", "tiktok"].includes(receipt.channel) ? receipt.channel : "UNKNOWN",
+    status: ["VERIFIED", "UNVERIFIED", "HISTORICAL_OBSERVATION"].includes(receipt.status) ? receipt.status : "UNVERIFIED",
+    reason: /^[A-Z_]{3,80}$/.test(receipt.reason || "") ? receipt.reason : undefined,
+  }));
+}
+
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   try {
     const { rows } = JSON.parse(readFileSync(new URL("../data/public-video-receipt-inventory.json", import.meta.url), "utf8"));
@@ -139,6 +150,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
       counts[key] = (counts[key] || 0) + 1;
     }
     console.log(`PUBLIC_URL_RECEIPT_COUNTS: ${JSON.stringify(counts)}`);
+    for (const diagnostic of receiptDiagnosticRows(receipts)) console.log(`PUBLIC_URL_RECEIPT_DIAGNOSTIC: ${JSON.stringify(diagnostic)}`);
     console.log(`PUBLIC_URL_RECONCILIATION: ${receipts.filter(r => r.status === "VERIFIED").length}/${receipts.length} verified; zero publish or database mutations`);
     if (receipts.some(r => r.status !== "VERIFIED")) process.exitCode = 2;
   } catch {

@@ -99,6 +99,10 @@ BEGIN
       RAISE EXCEPTION 'approval requires ready-to-approved transition' USING ERRCODE = '23514';
     END IF;
   ELSE
+    IF EXISTS (SELECT 1 FROM jsonb_each_text(OLD.buffer_post_ids) AS prior(channel,id)
+      WHERE NULLIF(btrim(prior.id),'') IS NOT NULL AND NEW.buffer_post_ids->>prior.channel IS DISTINCT FROM prior.id) THEN
+      RAISE EXCEPTION 'accepted receipt evidence is immutable' USING ERRCODE='23514';
+    END IF;
     IF OLD.media_sha256 IS NOT NULL AND NEW.media_sha256 IS DISTINCT FROM OLD.media_sha256 THEN
       RAISE EXCEPTION 'verified media identity is immutable' USING ERRCODE = '23514';
     END IF;

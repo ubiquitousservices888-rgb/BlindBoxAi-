@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { DISCLOSURE } from "../lib/daily-product-pipeline.mjs";
 import { REVIEW_YOUTUBE_CHANNEL_ID } from "../lib/buffer-review-publisher.mjs";
-import { reconcilePublicVideoUrls } from "./reconcile-public-video-urls.mjs";
+import { reconcilePublicVideoUrls, receiptDiagnosticRows } from "./reconcile-public-video-urls.mjs";
 
 const row = { research_run_id: "rv-0123456789abcdef", video_url: "https://lazzdoadoqzrzlarerfx.supabase.co/storage/v1/object/public/blindboxai-review-videos/media/review/disposable.mp4", buffer_post_ids: { youtube: "known-post" } };
 const post = { id: "known-post", channelId: "yt-channel", status: "sent", externalLink: "https://youtu.be/AbCdEf12345", assets: [{ source: row.video_url }],
@@ -222,4 +222,17 @@ test("snapshot identity failures are not mislabeled as caption failures", async 
     assert.equal(receipt.status, "UNVERIFIED");
     assert.equal(receipt.reason, "APPROVED_MEDIA_IDENTITY_UNVERIFIED");
   }
+});
+
+test("public receipt diagnostics retain row and channel without exposing private identifiers", () => {
+  const rows = receiptDiagnosticRows([
+    { researchRunId: "private-run", channel: "youtube", postId: "private-post", candidatePublicUrl: "https://fixture.invalid/private", status: "UNVERIFIED", reason: "PUBLIC_MEDIA_UNVERIFIED" },
+    { channel: "tiktok", status: "HISTORICAL_OBSERVATION", reason: "HISTORICAL_ONLY_NOT_APPROVAL_PROOF" },
+    { channel: "youtube", status: "UNVERIFIED", reason: "raw provider token=private" },
+  ]);
+  assert.deepEqual(rows[0], { row: 1, channel: "youtube", status: "UNVERIFIED", reason: "PUBLIC_MEDIA_UNVERIFIED" });
+  assert.equal(rows[1].row, 1);
+  assert.equal(rows[2].row, 2);
+  assert.equal(rows[2].reason, undefined);
+  assert.doesNotMatch(JSON.stringify(rows), /private|fixture.invalid|token=/);
 });
