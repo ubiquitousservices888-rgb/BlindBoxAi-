@@ -328,3 +328,25 @@ test("fingerprinted staging proves stored bytes before queue mutation, even afte
   assert.deepEqual(await uploadRouteFixture(route, { ...oldClient, videoUrl: body.videoUrl.replace(path, "media/review/legacy.mp4") }), { status: 200, events: ["stage"] });
   assert.deepEqual(await uploadRouteFixture(route, body, { owner: false }), { status: 401, events: [] });
 });
+
+test("lost successful mobile approval response cannot trigger another approval", async () => {
+  const { loadMobileReviewPreview, launchMobileReview } = await import("../lib/mobile-review-approval.mjs");
+  let row = mobileRow(), posts = 0;
+  const fetchImpl = (...args) => mobileFetch([row])(...args);
+  const preview = await loadMobileReviewPreview({ ...mobileFixture, fetchImpl });
+  const args = { ...mobileFixture, youtubeAudience: "not_made_for_kids", preview, fetchImpl,
+    postApproval: async () => { posts++; row = mobileRow({ status: "approved" }); throw Error("response lost"); } };
+  await assert.rejects(() => launchMobileReview(args), /response lost/);
+  await assert.rejects(() => loadMobileReviewPreview({ ...mobileFixture, fetchImpl }), /already approved/);
+  await assert.rejects(() => launchMobileReview(args), /already approved/);
+  assert.equal(posts, 1);
+});
+
+test("both free-upload-ticket branches reject string sizes before storage access", async () => {
+  const path = await reviewUploadPath(new Blob(["video"]));
+  const route = "../app/api/media/free-upload-ticket/route.js";
+  for (const action of ["verify_existing", "ticket", "mobile_ticket"]) {
+    assert.deepEqual(await uploadRouteFixture(route, { action, path, sizeBytes: "5" }), { status: 400, events: [] });
+  }
+  assert.deepEqual(await uploadRouteFixture(route, { action: "verify_existing", path, sizeBytes: 5 }), { status: 200, events: ["verify"] });
+});
