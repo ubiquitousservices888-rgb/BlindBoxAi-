@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { DISCLOSURE } from "../lib/daily-product-pipeline.mjs";
 import { REVIEW_YOUTUBE_CHANNEL_ID } from "../lib/buffer-review-publisher.mjs";
 import { reconcilePublicVideoUrls } from "./reconcile-public-video-urls.mjs";
@@ -12,6 +13,11 @@ function options(overrides = {}) {
   const operations = [];
   return { operations, input: { inventory: [row], token: "disposable-token", organizationId: "disposable-org",
     fetchImpl: async (url, init) => {
+      if (url === row.video_url) {
+        assert.equal(init.credentials, "omit");
+        assert.equal(init.headers.Authorization, undefined);
+        return new Response("fixture media", { headers: { "content-type": "video/mp4" } });
+      }
       assert.equal(url, "https://api.buffer.com");
       assert.equal(init.redirect, "error");
       const body = JSON.parse(init.body);
@@ -31,6 +37,8 @@ test("historical receipt reconciliation reads only exact IDs and returns separat
   const s = options();
   const results = await reconcilePublicVideoUrls(s.input);
   assert.equal(results[0].status, "VERIFIED");
+  assert.equal(results[0].evidenceScope, "HISTORICAL_OBSERVATION");
+  assert.equal(results[0].sourceProof.approvalBound, false);
   assert.equal(results[0].publicUrl, "https://www.youtube.com/watch?v=AbCdEf12345");
   assert.equal(results[1].reason, "MISSING_PROVIDER_POST_ID");
   const reads = s.operations.filter(op => !/query (?:Organizations|Channels)\b/.test(op.query));
@@ -170,5 +178,31 @@ test("historical direct Gumroad receipts require actual approval and exact capti
       }
     }
     assert.equal(probes, valid ? 2 : 0);
+  }
+});
+
+
+test("stored approval observation rejects changed caption and same-URL overwritten bytes before public probe", async () => {
+  const media_sha256 = createHash("sha256").update("fixture media").digest("hex");
+  const snapshot = { schema_version: 1, research_run_id: row.research_run_id,
+    video_url: row.video_url, media_sha256, channels: { youtube: { caption: post.text } } };
+  const approved = { ...row, media_sha256, size_bytes: Buffer.byteLength("fixture media"), approval_snapshot: snapshot };
+  for (const scenario of ["valid", "caption", "overwrite", "missing-hash", "unbound-probe"]) {
+    const s = options(scenario === "caption" ? { text: post.text + "!" } : {});
+    s.input.inventory = [scenario === "missing-hash" ? { ...approved, media_sha256: null,
+      approval_snapshot: { ...snapshot, media_sha256: null } } : approved];
+    const originalFetch = s.input.fetchImpl;
+    if (scenario === "overwrite") s.input.fetchImpl = async (url, init) => url === row.video_url
+      ? new Response("altered media", { headers: { "content-type": "video/mp4" } }) : originalFetch(url, init);
+    if (scenario === "unbound-probe") s.input.sourceProbeImpl = async () => ({ matched: true, method: "SHA256" });
+    let probes = 0;
+    const probe = s.input.probeImpl;
+    s.input.probeImpl = async () => { probes++; return probe(); };
+    const [receipt] = await reconcilePublicVideoUrls(s.input);
+    assert.equal(receipt.evidenceScope, "STORED_APPROVAL_OBSERVATION");
+    assert.equal(receipt.status, scenario === "valid" ? "VERIFIED" : "UNVERIFIED", scenario);
+    assert.equal(probes, scenario === "valid" ? 1 : 0, scenario);
+    if (scenario === "valid") assert.equal(receipt.sourceProof.approvalBound, true);
+    else assert.equal(receipt.reason, scenario === "caption" ? "APPROVED_CAPTION_UNVERIFIED" : "APPROVED_MEDIA_IDENTITY_UNVERIFIED");
   }
 });

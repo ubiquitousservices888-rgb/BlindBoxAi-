@@ -79,3 +79,62 @@ test("source size limits, redirects, MIME, raw errors and stalled bodies fail cl
   const unsafeError = createReviewSourceVerifier({ fetchImpl: async () => { throw Object.assign(new Error("private token=never-log"), { sourceProofReason: "private token=never-log" }); } });
   assert.doesNotMatch(JSON.stringify(await unsafeError({ approvedUrl, sourceUrl })), /private|never-log|token=/);
 });
+
+test("approval-bound same URL must verify stored bytes and refuse overwrites even after a previous pass", async () => {
+  const bytes = Buffer.from("approved video bytes");
+  const digest = createHash("sha256").update(bytes).digest("hex");
+  let current = bytes;
+  let calls = 0;
+  const verify = createReviewSourceVerifier({ fetchImpl: async () => {
+    calls++;
+    return new Response(current, { headers: { "content-type": "video/mp4" } });
+  } });
+  const input = { approvedUrl, sourceUrl: approvedUrl, expectedSizeBytes: bytes.length, expectedMediaSha256: digest, requireApprovalBinding: true };
+  const proof = await verify(input);
+  assert.equal(proof.matched, true);
+  assert.equal(proof.approvalBound, true);
+  assert.equal(calls, 1);
+  current = Buffer.alloc(bytes.length, 88);
+  const changed = await verify(input);
+  assert.equal(changed.matched, false);
+  assert.equal(changed.reason, "APPROVED_SOURCE_DIGEST_MISMATCH");
+  assert.equal(calls, 2);
+});
+
+test("approval-bound mirror requires stored digest and size for both locations", async () => {
+  const bytes = Buffer.from("approved video bytes");
+  const changed = Buffer.alloc(bytes.length, 88);
+  const digest = createHash("sha256").update(bytes).digest("hex");
+  let approved = bytes, mirror = bytes, calls = 0;
+  const verify = createReviewSourceVerifier({ fetchImpl: async (url) => {
+    calls++;
+    return new Response(url === approvedUrl ? approved : mirror, { headers: { "content-type": "video/mp4" } });
+  } });
+  const input = { approvedUrl, sourceUrl, expectedSizeBytes: bytes.length, expectedMediaSha256: digest, requireApprovalBinding: true };
+  for (const invalid of [{ expectedMediaSha256: null }, { expectedSizeBytes: null }, { expectedSizeBytes: "20" }, { expectedMediaSha256: "wrong" }]) {
+    const proof = await verify({ ...input, ...invalid });
+    assert.equal(proof.matched, false);
+    assert.equal(proof.reason, "APPROVED_MEDIA_IDENTITY_REQUIRED");
+  }
+  assert.equal(calls, 0);
+  assert.equal((await verify(input)).approvalBound, true);
+  mirror = changed;
+  assert.equal((await verify(input)).reason, "SOURCE_DIGEST_MISMATCH");
+  approved = changed;
+  assert.equal((await verify(input)).reason, "APPROVED_SOURCE_DIGEST_MISMATCH");
+  approved = mirror = bytes;
+  assert.equal((await verify({ ...input, expectedSizeBytes: bytes.length + 1 })).reason, "APPROVED_SOURCE_SIZE_MISMATCH");
+});
+
+test("legacy URL equality alone is not byte or approval proof", async () => {
+  let calls = 0;
+  const verify = createReviewSourceVerifier({ fetchImpl: async () => {
+    calls++;
+    return new Response("legacy bytes", { headers: { "content-type": "video/mp4" } });
+  } });
+  const proof = await verify({ approvedUrl, sourceUrl: approvedUrl });
+  assert.equal(calls, 1);
+  assert.equal(proof.matched, true);
+  assert.equal(proof.approvalBound, false);
+  assert.equal(proof.method, "SHA256");
+});

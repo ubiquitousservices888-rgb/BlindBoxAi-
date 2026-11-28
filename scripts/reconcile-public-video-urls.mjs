@@ -53,9 +53,11 @@ export async function reconcilePublicVideoUrls({ inventory, token, organizationI
   const verifySource = sourceProbeImpl || createReviewSourceVerifier({ fetchImpl });
   const receipts = [];
   for (const row of inventory) {
+    const strict = row.approval_snapshot != null || row.media_sha256 != null;
     for (const channel of ["youtube", "tiktok"]) {
       const postId = row.buffer_post_ids?.[channel];
-      const base = { researchRunId: row.research_run_id, channel, postId: postId || null, status: "UNVERIFIED" };
+      const base = { researchRunId: row.research_run_id, channel, postId: postId || null, status: "UNVERIFIED",
+        evidenceScope: strict ? "STORED_APPROVAL_OBSERVATION" : "HISTORICAL_OBSERVATION" };
       if (!postId) { receipts.push({ ...base, reason: "MISSING_PROVIDER_POST_ID" }); continue; }
       if (!targets.has(channel)) {
         try { targets.set(channel, await resolveReviewBufferChannel({ token, organizationId, channel, fetchImpl: readOnlyFetch })); }
@@ -84,6 +86,15 @@ export async function reconcilePublicVideoUrls({ inventory, token, organizationI
       if (direct ? post.text !== direct.caption : (!String(post.text).includes(DISCLOSURE) || !hasTrackedCta(post.text, row.research_run_id, channel))) {
         receipts.push({ ...observed, reason: "APPROVED_ATTRIBUTION_UNVERIFIED" }); continue;
       }
+      if (strict) {
+        const snapshot = row.approval_snapshot;
+        const entry = snapshot?.channels?.[channel];
+        if (!snapshot || snapshot.schema_version !== 1 || snapshot.research_run_id !== row.research_run_id ||
+            snapshot.video_url !== row.video_url || snapshot.media_sha256 !== row.media_sha256 ||
+            typeof entry?.caption !== "string" || !entry.caption || post.text !== entry.caption) {
+          receipts.push({ ...observed, reason: "APPROVED_CAPTION_UNVERIFIED" }); continue;
+        }
+      }
       observed.attributionVerified = true;
       if (direct) {
         observed.monetizationMode = "own_product";
@@ -92,8 +103,9 @@ export async function reconcilePublicVideoUrls({ inventory, token, organizationI
         observed.publicTitleVerification = channel === "youtube" ? "UNVERIFIED" : "NOT_APPLICABLE";
       }
       const sourceProof = Array.isArray(post.assets) && post.assets.length === 1
-        ? await verifySource({ approvedUrl: row.video_url, sourceUrl: post.assets[0]?.source, expectedSizeBytes: row.size_bytes }) : null;
-      if (!sourceProof?.matched) {
+        ? await verifySource({ approvedUrl: row.video_url, sourceUrl: post.assets[0]?.source, expectedSizeBytes: row.size_bytes,
+          ...(strict ? { expectedMediaSha256: row.media_sha256, requireApprovalBinding: true } : {}) }) : null;
+      if (!sourceProof?.matched || (strict && sourceProof.approvalBound !== true)) {
         receipts.push({ ...observed, reason: "APPROVED_MEDIA_IDENTITY_UNVERIFIED", sourceAssetCount: Array.isArray(post.assets) ? post.assets.length : 0,
           sourceMatchTypes: Array.isArray(post.assets) ? post.assets.slice(0, 4).map(asset => sourceMatchType(asset?.source, row.video_url)) : [],
           ...(sourceProof ? { sourceProof } : {}) }); continue;
