@@ -1,11 +1,11 @@
 # Supported-topic video-to-landing reconciliation — owner review only
 
-**Scope authorized November 20, 2026:** Pokémon TCG and POP MART only. One active code task: validate exact-media mappings and campaign-to-EPN attribution on the **existing** landing/outbound system. This document and its test do not publish, retry, upload, merge, schedule, spend, render, set environment variables or modify any currently approved video title or landing choice. PR #333 remains held.
+**Scope authorized November 20, 2026:** Pokémon TCG and POP MART only. One active code task: validate exact-media mappings and campaign-to-EPN attribution on the **existing** landing/outbound system. This document and its test do not publish, retry, upload, merge, schedule, spend, render, or make persistent environment changes, and do not modify any currently approved video title or landing choice. PR #333 remains held.
 
-## Existing production contract (read-only source audit)
+## Existing landing contract (read-only source audit; not proof of production deployment)
 
 - The runtime map is `data/review-video-landings.json`, with `landings[research_run_id] = {video_url, path, vertical}`. A valid ID matches `rv-[a-f0-9]{16}`; the stored URL must match **exactly**.
-- `lib/review-landing.mjs` permits a named Pokémon guide (`/guides/mew-ex-152-vs-158`) and specific existing POP MART `/series/<slug>` pages. Unsupported topics, missing IDs, media mismatch and mismatched specific verticals fail closed. A generic `other_collectible` row relies on an owner-chosen vertical, not proof of its video's subject.
+- `lib/review-landing.mjs` permits a named Pokémon guide (`/guides/mew-ex-152-vs-158`) and specific existing POP MART `/series/<slug>` pages. Unsupported topics, missing IDs, media mismatch and mismatched specific verticals fail closed for ordinary mapped rows; the immutable Hair Salon title/media exception is evaluated separately, without requiring a mapped run ID. A generic `other_collectible` row relies on an owner-chosen vertical, not proof of its video's subject.
 - `lib/review-caption.mjs` and `lib/social-attribution.mjs` produce `?campaign=bb-<research_run_id>&source=youtube|tiktok`. Those are **expected current-code tags**, not verified historical Buffer captions.
 - `app/series/[slug]/page.jsx` forwards `campaign`/`source` into `ebayOutboundPath` and `LiveEbayListings`. The existing `/api/out/ebay` resolver accepts `placement=series_table` for a real series and exact figure; it rejects invented `video_card` placement. No new outbound route is authorized.
 - `app/guides/mew-ex-152-vs-158/page.jsx` forwards tags to `/api/out/price-item`. That guide covers **Mew ex #152 vs #158**, not all Pokémon cards.
@@ -13,7 +13,7 @@
 
 ## Five incomplete publication receipts (NO RESEND)
 
-All five rows were `publishing` with a stored YouTube URL and Buffer post ID, and no TikTok URL or Buffer post ID in the November 20 read-only query. Missing TikTok receipts **do not establish no post exists on TikTok**. The owner previously targeted these five for removal, so do not dispatch/retry them as a side effect of mapping work.
+The retained read-only snapshot `data/stuck-review-video-receipts-20261115.json` (November 15, 2026) records five `publishing` rows with YouTube Buffer post IDs, no public URLs and no TikTok Buffer post IDs. The stored `video_url` is the Supabase source MP4, not a public YouTube permalink. This is historical evidence, not a fresh provider or queue read. Missing TikTok receipts **do not establish no post exists on TikTok**. The owner previously targeted these five for removal, so do not dispatch/retry them as a side effect of mapping work.
 
 | Run ID | Stored title | Existing mapping | Topic-fit assessment |
 |---|---|---|---|
@@ -49,7 +49,7 @@ All 17 local files were rehashed against the stored SHA-256 inventory on Novembe
 | Why This Tier One Abreu Auto Is A Steal.mp4 | Sports cards | **Out of scope** | No supported matching landing |
 | Why Your Blind Box Collection Needs a Showcase.mp4 | Collector accessories | **Deferred** | Amazon eligibility and topic-matched approved EPN offers unverified |
 
-**Macaron limitation:** `data/series/labubu-the-monsters-exciting-macaron.json` exists and the legacy series page renders a first-party `/api/out/ebay` active-listing path; however its figure `needsReview` flags are true, prices are null, and `marketPricing._status` is `STALE_SEED_DATA`. A syntactically working outbound path is NOT equivalent to current verified market evidence or a qualified conversion. **Do not add a runtime map entry yet.**
+**Macaron limitation (historical inventory; source flags rechecked against main for this branch refresh):** `data/series/labubu-the-monsters-exciting-macaron.json` exists and the legacy series page renders a first-party `/api/out/ebay` active-listing path; however its figure `needsReview` flags are true, prices are null, and `marketPricing._status` is `STALE_SEED_DATA`. A syntactically working outbound path is NOT equivalent to current verified market evidence or a qualified conversion. **Do not add a runtime map entry yet.**
 
 ## Exact proposed mapping once independently ready (NOT active)
 

@@ -30,7 +30,7 @@ test("supported POP MART route exists but has no inferred owner video binding", 
 test("sample supported series retains campaign and source in first-party outbound and EPN URL", () => {
   const previousCampaign = process.env.NEXT_PUBLIC_EPN_CAMPID;
   // Deterministic LOCAL TEST fixture; no provider account call, publisher or outbound click.
-  process.env.NEXT_PUBLIC_EPN_CAMPID = "5339171775";
+  process.env.NEXT_PUBLIC_EPN_CAMPID = "5339000000";
   try {
     for (const platform of ["youtube", "tiktok"]) {
       const landing = new URL(buildTrackedSocialCta(`https://www.blindboxai.com${MACARON_LANDING}`, {
@@ -70,7 +70,9 @@ test("sample supported series retains campaign and source in first-party outboun
       const target = new URL(resolved.target);
       assert.equal(target.protocol, "https:");
       assert.match(target.hostname, /(^|\.)ebay\.com$/);
-      assert.equal(target.searchParams.get("campid"), "5339171775");
+      assert.equal(target.searchParams.get("campid"), "5339000000");
+      assert.ok(resolved.customId, "expected a nonempty EPN Custom ID");
+      assert.equal(target.searchParams.get("customid"), resolved.customId);
     }
   } finally {
     if (previousCampaign === undefined) delete process.env.NEXT_PUBLIC_EPN_CAMPID;
