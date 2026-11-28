@@ -7,6 +7,7 @@ on:
       - "tests/postgrest-stage-conflict.integration.mjs"
       - "tests/blue-approval-schema-candidate.sql"
       - "tests/blue-approval-db.integration.sql"
+      - "tests/blue-approval-race.integration.mjs"
       - ".github/workflows/disposable-review-stage-postgrest.yml"
   workflow_dispatch:
 
@@ -87,6 +88,9 @@ jobs:
         run: |
           createdb -h localhost -U postgres blindboxai_blue_disposable
           psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d blindboxai_blue_disposable -f tests/blue-approval-db.integration.sql
+          # Reuse the same fixtures in a separate opt-in disposable setup.
+          psql -v ON_ERROR_STOP=1 -v blue_race_setup=1 -h localhost -U postgres -d blindboxai_blue_disposable -f tests/blue-approval-db.integration.sql > /tmp/blue-race-setup.log 2>&1 || { cat /tmp/blue-race-setup.log; exit 1; }
+          node tests/blue-approval-race.integration.mjs
       - name: Dispose of isolated database runtime
         if: always()
         run: docker rm -f disposable-postgrest >/dev/null 2>&1 || true
