@@ -73,7 +73,8 @@ BEGIN
           jsonb_typeof(entry->'caption') = 'string' AND length(entry->>'caption') > 0 AND
           jsonb_typeof(entry->'landing') = 'string' AND length(entry->>'landing') > 0 AND
           entry->>'promotion_mode' IN ('affiliate','own_product','none') AND
-          ((jsonb_typeof(entry->'link') = 'string' AND entry->>'link' LIKE 'https://%' AND
+          ((entry->>'promotion_mode' IN ('affiliate','own_product') AND
+            jsonb_typeof(entry->'link') = 'string' AND entry->>'link' LIKE 'https://%' AND
             strpos(entry->>'caption',entry->>'link') > 0) OR
            (entry->>'promotion_mode' = 'none' AND entry->'link' = 'null'::jsonb))) IS NOT TRUE THEN
         RAISE EXCEPTION 'approval requires complete channel snapshots' USING ERRCODE = '23514';

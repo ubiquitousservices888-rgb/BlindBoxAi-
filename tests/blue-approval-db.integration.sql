@@ -50,6 +50,41 @@ BEGIN
     VALUES ('rv-4444444444444444','https://example.invalid/alias.mp4','Duplicate','other_collectible','ready_for_review',repeat('a',64));
     RAISE EXCEPTION 'FAIL cross-URL duplicate';
   EXCEPTION WHEN unique_violation THEN RAISE NOTICE 'PASS cross-URL duplicate refused'; END;
+  BEGIN
+    UPDATE public.review_video_queue SET media_sha256=repeat('b',64) WHERE research_run_id='rv-3333333333333333';
+    RAISE EXCEPTION 'FAIL changed verified media hash';
+  EXCEPTION WHEN check_violation THEN RAISE NOTICE 'PASS changed verified media hash refused'; END;
+  BEGIN
+    UPDATE public.review_video_queue SET media_sha256=NULL WHERE research_run_id='rv-3333333333333333';
+    RAISE EXCEPTION 'FAIL cleared verified media hash';
+  EXCEPTION WHEN check_violation THEN RAISE NOTICE 'PASS cleared verified media hash refused'; END;
+  BEGIN
+    UPDATE public.review_video_queue SET status='approved',approved_at=now(),video_url='https://example.invalid/changed.mp4',approval_snapshot=jsonb_set(s,'{video_url}','"https://example.invalid/changed.mp4"') WHERE research_run_id='rv-3333333333333333';
+    RAISE EXCEPTION 'FAIL URL changed within approval';
+  EXCEPTION WHEN check_violation THEN RAISE NOTICE 'PASS URL change within approval refused'; END;
+  BEGIN
+    UPDATE public.review_video_queue SET status='approved',approved_at=now(),research_run_id='rv-5555555555555555',approval_snapshot=jsonb_set(s,'{research_run_id}','"rv-5555555555555555"') WHERE research_run_id='rv-3333333333333333';
+    RAISE EXCEPTION 'FAIL run changed within approval';
+  EXCEPTION WHEN check_violation THEN RAISE NOTICE 'PASS run change within approval refused'; END;
+  BEGIN
+    UPDATE public.review_video_queue SET status='approved',approved_at=now(),vertical='sports_cards',approval_snapshot=jsonb_set(s,'{vertical}','"sports_cards"') WHERE research_run_id='rv-3333333333333333';
+    RAISE EXCEPTION 'FAIL vertical changed within approval';
+  EXCEPTION WHEN check_violation THEN RAISE NOTICE 'PASS vertical change within approval refused'; END;
+  BEGIN
+    UPDATE public.review_video_queue SET status='approved',approved_at=now(),approval_snapshot=jsonb_set(s,'{channels,youtube,promotion_mode}','"none"') WHERE research_run_id='rv-3333333333333333';
+    RAISE EXCEPTION 'FAIL noncommercial mode with CTA';
+  EXCEPTION WHEN check_violation THEN RAISE NOTICE 'PASS noncommercial mode with CTA refused'; END;
+  BEGIN
+    UPDATE public.review_video_queue SET status='approved',approved_at=now(),approval_snapshot=jsonb_set(s,'{channels,youtube,link}','null') WHERE research_run_id='rv-3333333333333333';
+    RAISE EXCEPTION 'FAIL affiliate mode without CTA';
+  EXCEPTION WHEN check_violation THEN RAISE NOTICE 'PASS affiliate mode without CTA refused'; END;
+  -- Positive control inside a rollback-only subtransaction: do not consume the approval.
+  BEGIN
+    UPDATE public.review_video_queue SET status='approved',approved_at=now(),approval_snapshot=jsonb_set(jsonb_set(jsonb_set(s,'{channels,youtube,promotion_mode}','"none"'),'{channels,youtube,link}','null'),'{channels,youtube,caption}','"Educational research"') WHERE research_run_id='rv-3333333333333333';
+    GET DIAGNOSTICS n=ROW_COUNT;
+    IF n<>1 THEN RAISE EXCEPTION 'FAIL noncommercial approval'; END IF;
+    RAISE EXCEPTION USING ERRCODE='P0002', MESSAGE='rollback positive control';
+  EXCEPTION WHEN no_data_found THEN RAISE NOTICE 'PASS noncommercial mode with null link accepted'; END;
   UPDATE public.review_video_queue SET status='approved',approved_at=now(),approval_snapshot=s
   WHERE research_run_id='rv-3333333333333333' AND status='ready_for_review' AND title='Reviewed title' AND media_sha256=repeat('a',64);
   GET DIAGNOSTICS n=ROW_COUNT;

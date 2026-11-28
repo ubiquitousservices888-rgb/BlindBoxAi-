@@ -5,13 +5,18 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 // Diagnostic baseline only: passing means the historical defect was reproduced.
 // Not a release gate. No network, credentials, provider calls, or live queue writes.
-// Run: node --test scripts/reproduce-review-approval-boundary.mjs
-const source = readFileSync(process.env.REVIEW_BASELINE_SOURCE || new URL('../supabase/functions/review-video-queue/index.ts', import.meta.url), 'utf8');
+// Run with REVIEW_BASELINE_SOURCE pointing to the historical source or pinned excerpts.
+// Historical source: 8a2e496b35250b99f1fa16cfaf76a42529e3282b.
+assert.ok(process.env.REVIEW_BASELINE_SOURCE, 'REVIEW_BASELINE_SOURCE must name the pinned historical source');
+const source = readFileSync(process.env.REVIEW_BASELINE_SOURCE, 'utf8');
+const hashes = Object.freeze({ stage: 'a9630f6ad3f50abd49e8a833e5c99f720b6b96788de1a8303a83dd0abf185623', approve: 'bef52faad81d63b13d51c5c17aa516ce287fb03ad5a4d469403424d013308ec2' });
 function extract(name, next) {
   const start = source.indexOf(`async function ${name}(`);
   const end = source.indexOf(`async function ${next}(`, start);
   assert.ok(start >= 0 && end > start);
-  return source.slice(start, end).replace('(req: Request, body: any)', '(req, body)');
+  const excerpt = source.slice(start, end);
+  assert.equal(createHash('sha256').update(excerpt).digest('hex'), hashes[name], `historical ${name} source mismatch`);
+  return excerpt.replace('(req: Request, body: any)', '(req, body)');
 }
 function fixture(rows = []) {
   const db = { from(table) {
