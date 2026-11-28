@@ -220,7 +220,40 @@ BEGIN
     IF msg IS DISTINCT FROM 'every approved channel needs a verified receipt before published' THEN RAISE EXCEPTION 'FAIL wrong receipt guard %', msg; END IF;
     RAISE NOTICE 'PASS status-only publication refused';
   END;
-  INSERT INTO public.blue_publication_receipt VALUES ('rv-3333333333333333','youtube','fixture-y','https://www.youtube.com/shorts/fixtureY','public_player',now());
+  UPDATE public.review_video_queue SET buffer_post_ids='{"youtube":"fixture-y","tiktok":"fixture-t"}' WHERE research_run_id='rv-3333333333333333';
+  BEGIN
+    INSERT INTO public.blue_publication_receipt VALUES ('rv-3333333333333333','youtube','fixture-y','https://www.youtube.com/shorts/fixtureY','public_player',now(),repeat('b',64),encode(sha256(convert_to(s->'channels'->'youtube'->>'caption','UTF8')),'hex'),repeat('a',64));
+    RAISE EXCEPTION 'FAIL mismatched receipt snapshot';
+  EXCEPTION WHEN check_violation THEN
+    GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
+    IF msg IS DISTINCT FROM 'receipt snapshot digest mismatch' THEN RAISE EXCEPTION 'FAIL wrong receipt guard %', msg; END IF;
+    RAISE NOTICE 'PASS mismatched receipt snapshot refused';
+  END;
+  BEGIN
+    INSERT INTO public.blue_publication_receipt VALUES ('rv-3333333333333333','youtube','fixture-y','https://www.youtube.com/shorts/fixtureY','public_player',now(),encode(sha256(convert_to(s::text,'UTF8')),'hex'),repeat('b',64),repeat('a',64));
+    RAISE EXCEPTION 'FAIL mismatched receipt caption';
+  EXCEPTION WHEN check_violation THEN
+    GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
+    IF msg IS DISTINCT FROM 'receipt caption digest mismatch' THEN RAISE EXCEPTION 'FAIL wrong receipt guard %', msg; END IF;
+    RAISE NOTICE 'PASS mismatched receipt caption refused';
+  END;
+  BEGIN
+    INSERT INTO public.blue_publication_receipt VALUES ('rv-3333333333333333','youtube','fixture-y','https://www.youtube.com/shorts/fixtureY','public_player',now(),encode(sha256(convert_to(s::text,'UTF8')),'hex'),encode(sha256(convert_to(s->'channels'->'youtube'->>'caption','UTF8')),'hex'),repeat('b',64));
+    RAISE EXCEPTION 'FAIL mismatched receipt media';
+  EXCEPTION WHEN check_violation THEN
+    GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
+    IF msg IS DISTINCT FROM 'receipt media digest mismatch' THEN RAISE EXCEPTION 'FAIL wrong receipt guard %', msg; END IF;
+    RAISE NOTICE 'PASS mismatched receipt media refused';
+  END;
+  BEGIN
+    INSERT INTO public.blue_publication_receipt VALUES ('rv-3333333333333333','youtube','wrong-provider-id','https://www.youtube.com/shorts/fixtureY','public_player',now(),encode(sha256(convert_to(s::text,'UTF8')),'hex'),encode(sha256(convert_to(s->'channels'->'youtube'->>'caption','UTF8')),'hex'),repeat('a',64));
+    RAISE EXCEPTION 'FAIL mismatched receipt provider id';
+  EXCEPTION WHEN check_violation THEN
+    GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
+    IF msg IS DISTINCT FROM 'receipt conflicts with accepted provider id' THEN RAISE EXCEPTION 'FAIL wrong receipt guard %', msg; END IF;
+    RAISE NOTICE 'PASS mismatched receipt provider id refused';
+  END;
+  INSERT INTO public.blue_publication_receipt VALUES ('rv-3333333333333333','youtube','fixture-y','https://www.youtube.com/shorts/fixtureY','public_player',now(),encode(sha256(convert_to(s::text,'UTF8')),'hex'),encode(sha256(convert_to(s->'channels'->'youtube'->>'caption','UTF8')),'hex'),repeat('a',64));
   BEGIN
     UPDATE public.review_video_queue SET status='published' WHERE research_run_id='rv-3333333333333333';
     RAISE EXCEPTION 'FAIL partial receipt publication';
@@ -229,7 +262,7 @@ BEGIN
     IF msg IS DISTINCT FROM 'every approved channel needs a verified receipt before published' THEN RAISE EXCEPTION 'FAIL wrong partial receipt guard %', msg; END IF;
     RAISE NOTICE 'PASS partial receipt publication refused';
   END;
-  INSERT INTO public.blue_publication_receipt VALUES ('rv-3333333333333333','tiktok','fixture-t','https://www.tiktok.com/@fixture/video/123456','public_player',now());
+  INSERT INTO public.blue_publication_receipt VALUES ('rv-3333333333333333','tiktok','fixture-t','https://www.tiktok.com/@fixture/video/123456','public_player',now(),encode(sha256(convert_to(s::text,'UTF8')),'hex'),encode(sha256(convert_to(s->'channels'->'tiktok'->>'caption','UTF8')),'hex'),repeat('a',64));
   UPDATE public.review_video_queue SET status='published' WHERE research_run_id='rv-3333333333333333';
   IF (SELECT count(*) FROM public.review_video_queue WHERE status='published')<>2 THEN RAISE EXCEPTION 'FAIL publish or history'; END IF;
   RAISE NOTICE 'PASS both synthetic verified receipts required and historical row preserved';

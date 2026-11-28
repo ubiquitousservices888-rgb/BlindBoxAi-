@@ -9,6 +9,7 @@ END $$;
 ALTER TABLE public.review_video_queue
   ADD COLUMN media_sha256 text,
   ADD COLUMN approval_snapshot jsonb,
+  ADD COLUMN buffer_post_ids jsonb NOT NULL DEFAULT '{}',
   ADD CONSTRAINT review_video_media_sha256_format
     CHECK (media_sha256 IS NULL OR media_sha256 ~ '^[a-f0-9]{64}$');
 CREATE UNIQUE INDEX review_video_verified_media_unique
@@ -22,11 +23,65 @@ CREATE TABLE public.blue_publication_receipt (
   public_url text NOT NULL,
   proof_kind text NOT NULL CHECK (proof_kind='public_player'),
   verified_at timestamptz NOT NULL,
+  snapshot_db_sha256 text NOT NULL CHECK (snapshot_db_sha256 ~ '^[a-f0-9]{64}$'),
+  caption_sha256 text NOT NULL CHECK (caption_sha256 ~ '^[a-f0-9]{64}$'),
+  media_sha256 text NOT NULL CHECK (media_sha256 ~ '^[a-f0-9]{64}$'),
   PRIMARY KEY (research_run_id,channel),
   UNIQUE (channel,provider_post_id), UNIQUE (channel,public_url),
   CHECK ((channel='youtube' AND public_url ~ '^https://www[.]youtube[.]com/shorts/[A-Za-z0-9_-]+$') OR
          (channel='tiktok' AND public_url ~ '^https://www[.]tiktok[.]com/@[A-Za-z0-9_.-]+/video/[0-9]+$'))
 );
+-- Disposable roles emulate explicit default grants and a BYPASSRLS publisher.
+-- This is part of the receipt schema, not an optional later test setup.
+CREATE ROLE anon NOLOGIN;
+CREATE ROLE authenticated NOLOGIN;
+CREATE ROLE service_role NOLOGIN BYPASSRLS;
+CREATE ROLE blue_receipt_verifier NOLOGIN;
+GRANT ALL ON public.blue_publication_receipt TO anon,authenticated,service_role;
+REVOKE ALL ON public.blue_publication_receipt FROM PUBLIC,anon,authenticated,service_role;
+GRANT USAGE ON SCHEMA public TO anon,authenticated,service_role,blue_receipt_verifier;
+GRANT SELECT ON public.blue_publication_receipt TO service_role;
+GRANT SELECT,INSERT ON public.blue_publication_receipt TO blue_receipt_verifier;
+GRANT SELECT (research_run_id,status,approval_snapshot,media_sha256,buffer_post_ids) ON public.review_video_queue TO blue_receipt_verifier;
+ALTER TABLE public.blue_publication_receipt ENABLE ROW LEVEL SECURITY;
+CREATE POLICY blue_receipt_service_read ON public.blue_publication_receipt FOR SELECT TO service_role USING (true);
+CREATE POLICY blue_receipt_verifier_read ON public.blue_publication_receipt FOR SELECT TO blue_receipt_verifier USING (true);
+CREATE POLICY blue_receipt_verifier_insert ON public.blue_publication_receipt FOR INSERT TO blue_receipt_verifier WITH CHECK (true);
+-- Database-local digest of jsonb text, NOT the application canonical snapshot hash.
+-- This fence binds the verifier's attestation; it does not authenticate Buffer itself.
+CREATE FUNCTION public.blue_receipt_bind() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE q record; entry jsonb;
+BEGIN
+  SELECT research_run_id,status,approval_snapshot,media_sha256,buffer_post_ids INTO q
+  FROM public.review_video_queue WHERE research_run_id=NEW.research_run_id;
+  IF NOT FOUND OR q.approval_snapshot IS NULL THEN
+    RAISE EXCEPTION 'receipt has no approved snapshot' USING ERRCODE='23514';
+  END IF;
+  IF q.status NOT IN ('publishing','needs_reconciliation') THEN
+    RAISE EXCEPTION 'receipt outside publication or reconciliation' USING ERRCODE='23514';
+  END IF;
+  entry := q.approval_snapshot->'channels'->NEW.channel;
+  IF jsonb_typeof(entry) IS DISTINCT FROM 'object' THEN
+    RAISE EXCEPTION 'receipt channel is not an approved target' USING ERRCODE='23514';
+  END IF;
+  IF NEW.snapshot_db_sha256 IS DISTINCT FROM encode(sha256(convert_to(q.approval_snapshot::text,'UTF8')),'hex') THEN
+    RAISE EXCEPTION 'receipt snapshot digest mismatch' USING ERRCODE='23514';
+  END IF;
+  IF NEW.caption_sha256 IS DISTINCT FROM encode(sha256(convert_to(entry->>'caption','UTF8')),'hex') THEN
+    RAISE EXCEPTION 'receipt caption digest mismatch' USING ERRCODE='23514';
+  END IF;
+  IF NEW.media_sha256 IS DISTINCT FROM q.media_sha256 THEN
+    RAISE EXCEPTION 'receipt media digest mismatch' USING ERRCODE='23514';
+  END IF;
+  IF NEW.provider_post_id IS DISTINCT FROM q.buffer_post_ids->>NEW.channel THEN
+    RAISE EXCEPTION 'receipt conflicts with accepted provider id' USING ERRCODE='23514';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER blue_receipt_bind BEFORE INSERT ON public.blue_publication_receipt
+FOR EACH ROW EXECUTE FUNCTION public.blue_receipt_bind();
+REVOKE ALL ON FUNCTION public.blue_receipt_bind() FROM PUBLIC,anon,authenticated,service_role;
 CREATE FUNCTION public.blue_receipt_immutable() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
 BEGIN RAISE EXCEPTION 'verified publication receipt is immutable' USING ERRCODE='23514'; END $$;

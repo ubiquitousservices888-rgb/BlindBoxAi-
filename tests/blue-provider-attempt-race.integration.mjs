@@ -98,7 +98,12 @@ assert.equal(query(`SELECT public.reserve_blue_provider_attempt('${stale}','yout
 refused(`UPDATE public.review_video_queue SET publishing_at=clock_timestamp() WHERE research_run_id='${stale}'`, 'publishing lease cannot be reclaimed');
 query(`UPDATE public.review_video_queue SET buffer_post_ids='{"youtube":"slow-y","tiktok":"slow-t"}' WHERE research_run_id='${stale}'`);
 refused(`UPDATE public.review_video_queue SET status='published' WHERE research_run_id='${stale}'`, 'every approved channel needs a verified receipt before published');
-query(`SET ROLE blue_receipt_verifier; INSERT INTO public.blue_publication_receipt VALUES ('${stale}','youtube','slow-y','https://www.youtube.com/shorts/slowY','public_player',now()),('${stale}','tiktok','slow-t','https://www.tiktok.com/@fixture/video/654321','public_player',now())`);
+query(`SET ROLE blue_receipt_verifier; INSERT INTO public.blue_publication_receipt
+SELECT research_run_id,c.channel,buffer_post_ids->>c.channel,c.url,'public_player',now(),
+ encode(sha256(convert_to(approval_snapshot::text,'UTF8')),'hex'),
+ encode(sha256(convert_to(approval_snapshot->'channels'->c.channel->>'caption','UTF8')),'hex'),media_sha256
+FROM public.review_video_queue CROSS JOIN (VALUES ('youtube','https://www.youtube.com/shorts/slowY'),('tiktok','https://www.tiktok.com/@fixture/video/654321')) AS c(channel,url)
+WHERE research_run_id='${stale}'`);
 query(`UPDATE public.review_video_queue SET status='published' WHERE research_run_id='${stale}'`);
 assert.equal(query(`SELECT status FROM public.review_video_queue WHERE research_run_id='${stale}'`), 'published');
 console.log('PASS old unreclaimed lease can complete with both synthetic verified receipts');
@@ -110,6 +115,7 @@ for (const role of ['anon','authenticated']) {
   refused(`SET ROLE ${role}; ${reserve('youtube')}`, 'permission denied for function reserve_blue_provider_attempt');
   refused(`SET ROLE ${role}; INSERT INTO public.blue_provider_attempt(research_run_id,channel,lease_token) VALUES ('${run}','youtube','${lease}')`, 'permission denied for table blue_provider_attempt');
 }
+assert.equal(query("SELECT rolbypassrls FROM pg_roles WHERE rolname='service_role'"), 't');
 assert.equal(query("SELECT has_table_privilege('service_role','public.blue_publication_receipt','INSERT')"), 'f');
-refused(`SET ROLE service_role; INSERT INTO public.blue_publication_receipt VALUES ('${run}','youtube','fake','https://www.youtube.com/shorts/fake','public_player',now())`, 'permission denied for table blue_publication_receipt');
+refused(`SET ROLE service_role; INSERT INTO public.blue_publication_receipt VALUES ('${run}','youtube','fake','https://www.youtube.com/shorts/fake','public_player',now(),repeat('a',64),repeat('a',64),repeat('a',64))`, 'permission denied for table blue_publication_receipt');
 console.log('PASS client roles cannot reserve or write proof; publisher cannot insert verified proof');
