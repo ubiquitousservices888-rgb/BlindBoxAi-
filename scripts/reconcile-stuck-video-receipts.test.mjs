@@ -21,9 +21,10 @@ function receipt(row, index, change = {}) {
   const mediaId = "AbCdEf" + String(index).padStart(5, "0");
   return {
     researchRunId: row.research_run_id, postId: row.buffer_post_ids.youtube, channel: "youtube",
-    status: "VERIFIED", providerIdentityVerified: true, attributionVerified: true,
-    sourceProof: { matched: true, method: "EXACT_URL" },
-    publicUrl: "https://www.youtube.com/watch?v=" + mediaId,
+    status: "HISTORICAL_OBSERVATION", evidenceScope: "HISTORICAL_OBSERVATION",
+    reason: "HISTORICAL_ONLY_NOT_APPROVAL_PROOF", providerIdentityVerified: true, attributionVerified: true,
+    sourceProof: { matched: false, observedMatch: true, approvalBound: false, method: "SHA256" },
+    candidatePublicUrl: "https://www.youtube.com/watch?v=" + mediaId,
     checkedAt: "2026-11-15T20:00:00Z", ...change,
   };
 }
@@ -63,7 +64,7 @@ test("missing, extra, swapped, or invented records are rejected before provider 
   for (const rowsBad of corruptions) assert.throws(() => validateStuckVideoSnapshot(snapshot(rowsBad)));
 });
 
-test("exact verified public player evidence remains a candidate, not a DB mutation or published row", () => {
+test("fresh historical public observation remains a candidate, not a DB mutation or published row", () => {
   const rows = validateStuckVideoSnapshot(original);
   const report = summarizeStuckVideoReceipts(rows, [
     ...validReceipts(rows),
@@ -71,7 +72,8 @@ test("exact verified public player evidence remains a candidate, not a DB mutati
   ]);
   assert.equal(report.reviewable, 5);
   assert.equal(report.unresolved, 0);
-  assert.equal(report.results[0].status, "REVIEWABLE_PUBLIC_PROOF");
+  assert.equal(report.results[0].status, "REVIEWABLE_HISTORICAL_OBSERVATION");
+  assert.equal(report.results[0].publicUrl, undefined);
   assert.equal(report.writeActions, 0);
   assert.equal(report.publishActions, 0);
 });
@@ -82,9 +84,10 @@ test("unplayable, wrong source, wrong provider, fake or untrusted proof never be
     { status: "UNVERIFIED", reason: "PUBLIC_MEDIA_UNVERIFIED", publicCheckReason: "PUBLIC_PLAYER_UNPLAYABLE",
       candidatePublicUrl: "https://www.youtube.com/watch?v=AbCdEf00000" },
     { sourceProof: { matched: false } },
+    { status: "VERIFIED", sourceProof: { matched: true, method: "EXACT_URL" } },
     { attributionVerified: false },
     { providerIdentityVerified: false },
-    { publicUrl: "https://www.youtube.com.attacker.example/watch?v=AbCdEf00000" },
+    { candidatePublicUrl: "https://www.youtube.com.attacker.example/watch?v=AbCdEf00000" },
     { checkedAt: "invalid" },
     { status: "UNVERIFIED", reason: "RAW remote error with secret=abc" },
   ];

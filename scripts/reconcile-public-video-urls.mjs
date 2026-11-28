@@ -90,8 +90,10 @@ export async function reconcilePublicVideoUrls({ inventory, token, organizationI
         const snapshot = row.approval_snapshot;
         const entry = snapshot?.channels?.[channel];
         if (!snapshot || snapshot.schema_version !== 1 || snapshot.research_run_id !== row.research_run_id ||
-            snapshot.video_url !== row.video_url || snapshot.media_sha256 !== row.media_sha256 ||
-            typeof entry?.caption !== "string" || !entry.caption || post.text !== entry.caption) {
+            snapshot.video_url !== row.video_url || snapshot.media_sha256 !== row.media_sha256) {
+          receipts.push({ ...observed, reason: "APPROVED_MEDIA_IDENTITY_UNVERIFIED" }); continue;
+        }
+        if (typeof entry?.caption !== "string" || !entry.caption || post.text !== entry.caption) {
           receipts.push({ ...observed, reason: "APPROVED_CAPTION_UNVERIFIED" }); continue;
         }
       }

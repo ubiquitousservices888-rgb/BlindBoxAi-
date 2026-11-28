@@ -24,9 +24,12 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
       token: process.env.BUFFER_API_TOKEN,
       organizationId: process.env.BUFFER_ORGANIZATION_ID,
     });
-    console.log("STUCK_REVIEW_RECEIPTS: " + JSON.stringify(report));
+    // Row ordinal maps to the pinned inventory, without exposing identifiers.
+    console.log("STUCK_REVIEW_RECEIPTS: " + JSON.stringify(report.results.map((row, index) => ({
+      row: index + 1, status: row.status, reason: row.reason, publicCheckReason: row.publicCheckReason,
+    }))));
     console.log("STUCK_REVIEW_SUMMARY: " + report.reviewable + "/" + report.reviewed +
-      " public proofs ready for separate owner review; " + report.unresolved + " remain unverified; zero writes; zero posts");
+      " historical observations available for owner review (not approval proof); " + report.unresolved + " incomplete observations; zero writes; zero posts");
     if (report.unresolved) process.exitCode = 2;
   } catch {
     console.error("STUCK_REVIEW_RECEIPTS: FAIL_CLOSED — invalid snapshot, credentials unavailable, or provider read failed; no posts or database writes");

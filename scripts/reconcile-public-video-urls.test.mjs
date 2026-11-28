@@ -207,3 +207,19 @@ test("stored approval observation rejects changed caption and same-URL overwritt
     else assert.equal(receipt.reason, scenario === "caption" ? "APPROVED_CAPTION_UNVERIFIED" : "APPROVED_MEDIA_IDENTITY_UNVERIFIED");
   }
 });
+
+test("snapshot identity failures are not mislabeled as caption failures", async () => {
+  const media_sha256 = createHash("sha256").update("fixture media").digest("hex");
+  const snapshot = { schema_version: 1, research_run_id: row.research_run_id,
+    video_url: row.video_url, media_sha256, channels: { youtube: { caption: post.text } } };
+  for (const change of [{ schema_version: 2 }, { research_run_id: "rv-1111111111111111" },
+    { video_url: row.video_url + "?changed=1" }, { media_sha256: "a".repeat(64) }]) {
+    const s = options();
+    s.input.inventory = [{ ...row, media_sha256, size_bytes: 13, approval_snapshot: { ...snapshot, ...change } }];
+    s.input.probeImpl = () => assert.fail("unexpected public probe");
+    s.input.sourceProbeImpl = () => assert.fail("unexpected source probe");
+    const [receipt] = await reconcilePublicVideoUrls(s.input);
+    assert.equal(receipt.status, "UNVERIFIED");
+    assert.equal(receipt.reason, "APPROVED_MEDIA_IDENTITY_UNVERIFIED");
+  }
+});

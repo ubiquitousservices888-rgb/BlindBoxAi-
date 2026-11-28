@@ -67,8 +67,8 @@ test("source size limits, redirects, MIME, raw errors and stalled bodies fail cl
   for (const [response, reason] of [
     [new Response("x", { status: 403 }), "SOURCE_HTTP_STATUS"],
     [new Response("x", { headers: { "content-type": "text/html" } }), "SOURCE_CONTENT_TYPE"],
-    [new Response("x", { headers: { "content-type": "video/mp4", "content-length": String(33 * 1024 * 1024) } }), "SOURCE_SIZE_LIMIT"],
-    [new Response(new Uint8Array(33 * 1024 * 1024), { headers: { "content-type": "video/mp4" } }), "SOURCE_SIZE_LIMIT"],
+    [new Response("x", { headers: { "content-type": "video/mp4", "content-length": String(101 * 1024 * 1024) } }), "SOURCE_SIZE_LIMIT"],
+    [new Response(new Uint8Array(101 * 1024 * 1024), { headers: { "content-type": "video/mp4" } }), "SOURCE_SIZE_LIMIT"],
     [{ status: 200, redirected: true, body: new Response("x").body }, "SOURCE_REDIRECT"],
   ]) {
     const verify = createReviewSourceVerifier({ fetchImpl: async () => response instanceof Response ? response.clone() : { ...response, body: new Response("x").body } });
@@ -120,6 +120,8 @@ test("approval-bound mirror requires stored digest and size for both locations",
   }
   assert.equal(calls, 0);
   assert.equal((await verify(input)).approvalBound, true);
+  mirror = Buffer.alloc(bytes.length + 1, 88);
+  assert.equal((await verify(input)).reason, "SOURCE_SIZE_MISMATCH");
   mirror = changed;
   assert.equal((await verify(input)).reason, "SOURCE_DIGEST_MISMATCH");
   approved = changed;
@@ -175,4 +177,27 @@ test("historical observation must detect changed mirror bytes on a second read",
   mirror = "replaced";
   const second = await verify({ approvedUrl, sourceUrl });
   assert.equal(second.observedMatch ?? second.matched, false);
+});
+
+// Stream the actual staging maximum in small reusable chunks; do not allocate a whole video.
+test("approval-bound source accepts the staging 100 MiB limit and rejects one byte above", async () => {
+  const cap = 100 * 1024 * 1024;
+  const chunk = new Uint8Array(256 * 1024).fill(42);
+  const hash = createHash("sha256");
+  for (let offset = 0; offset < cap; offset += chunk.length) hash.update(chunk);
+  const expectedMediaSha256 = hash.digest("hex");
+  let reads = 0;
+  const verify = createReviewSourceVerifier({ fetchImpl: async () => {
+    reads++;
+    let left = cap;
+    return new Response(new ReadableStream({ pull(controller) {
+      if (left === 0) return controller.close();
+      controller.enqueue(chunk); left -= chunk.length;
+    } }), { headers: { "content-type": "video/mp4", "content-length": String(cap) } });
+  } });
+  const args = { approvedUrl, sourceUrl: approvedUrl, expectedMediaSha256, expectedSizeBytes: cap, requireApprovalBinding: true };
+  assert.equal((await verify(args)).approvalBound, true);
+  assert.equal(reads, 1);
+  assert.equal((await verify({ ...args, expectedSizeBytes: cap + 1 })).reason, "SOURCE_SIZE_LIMIT");
+  assert.equal(reads, 1);
 });
