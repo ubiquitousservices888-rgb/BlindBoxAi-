@@ -8,7 +8,7 @@ const approvedUrl = "https://lazzdoadoqzrzlarerfx.supabase.co/storage/v1/object/
 const sourceUrl = "https://disposable.public.blob.vercel-storage.com/media/review/mirror.mp4?token=never-log";
 const backfillUrl = "https://buffer-updates-media-backfill-bucket.s3.amazonaws.com/disposable-copy?signature=never-log";
 
-test("disposable HTTP source mirror requires complete equal bytes and caches bounded credentialless GETs", async (t) => {
+test("disposable HTTP source mirror requires complete equal bytes and rereads bounded credentialless GETs", async (t) => {
   const bytes = Buffer.from("approved disposable video bytes");
   const server = http.createServer((req, res) => {
     assert.equal(req.headers.authorization, undefined);
@@ -28,19 +28,21 @@ test("disposable HTTP source mirror requires complete equal bytes and caches bou
       .then(async r => new Response(await r.arrayBuffer(), { status: r.status, headers: r.headers }));
   } });
   const proof = await verifier({ approvedUrl, sourceUrl, expectedSizeBytes: bytes.length });
-  assert.equal(proof.matched, true);
+  assert.equal(proof.matched, false);
+  assert.equal(proof.observedMatch, true);
   assert.equal(proof.method, "SHA256");
   assert.equal(proof.approvedSha256, createHash("sha256").update(bytes).digest("hex"));
   assert.equal(proof.sourceSha256, proof.approvedSha256);
   await verifier({ approvedUrl, sourceUrl, expectedSizeBytes: bytes.length });
-  assert.equal(calls, 2);
+  assert.equal(calls, 4);
   const bufferCopy = await verifier({ approvedUrl, sourceUrl: backfillUrl, expectedSizeBytes: bytes.length });
-  assert.equal(bufferCopy.matched, true);
+  assert.equal(bufferCopy.matched, false);
+  assert.equal(bufferCopy.observedMatch, true);
   assert.equal(bufferCopy.method, "SHA256");
   assert.equal(bufferCopy.sourceSha256, proof.approvedSha256);
   assert.doesNotMatch(JSON.stringify(bufferCopy), /never-log|signature=/);
-  assert.equal((await verifier({ approvedUrl, sourceUrl: sourceUrl.replace("mirror.mp4", "wrong.mp4") })).reason, "SOURCE_BYTES_DIFFER");
-  assert.equal((await verifier({ approvedUrl, sourceUrl, expectedSizeBytes: 1 })).reason, "APPROVED_SOURCE_SIZE_MISMATCH");
+  assert.equal((await verifier({ approvedUrl, sourceUrl: sourceUrl.replace("mirror.mp4", "wrong.mp4") })).observationReason, "SOURCE_BYTES_DIFFER");
+  assert.equal((await verifier({ approvedUrl, sourceUrl, expectedSizeBytes: 1 })).observationReason, "APPROVED_SOURCE_SIZE_MISMATCH");
   assert.doesNotMatch(JSON.stringify(proof), /never-log|token=/);
 });
 
@@ -134,7 +136,43 @@ test("legacy URL equality alone is not byte or approval proof", async () => {
   } });
   const proof = await verify({ approvedUrl, sourceUrl: approvedUrl });
   assert.equal(calls, 1);
-  assert.equal(proof.matched, true);
+  assert.equal(proof.matched, false);
+  assert.equal(proof.observedMatch, true);
   assert.equal(proof.approvalBound, false);
   assert.equal(proof.method, "SHA256");
+});
+
+
+test("historical observations reread both sources and cannot certify approved media", async () => {
+  const original = Buffer.from("original bytes");
+  const changed = Buffer.alloc(original.length, 88);
+  let approved = original, mirror = original, calls = 0;
+  const verify = createReviewSourceVerifier({ fetchImpl: async url => {
+    calls++;
+    return new Response(url === approvedUrl ? approved : mirror, { headers: { "content-type": "video/mp4" } });
+  } });
+  const first = await verify({ approvedUrl, sourceUrl });
+  assert.equal(first.matched, false);
+  assert.equal(first.observedMatch, true);
+  assert.equal(first.approvalBound, false);
+  assert.equal(first.reason, "HISTORICAL_ONLY_NOT_APPROVAL_PROOF");
+  mirror = changed;
+  const second = await verify({ approvedUrl, sourceUrl });
+  assert.equal(second.matched, false);
+  assert.equal(second.observedMatch, false);
+  assert.equal(second.observationReason, "SOURCE_BYTES_DIFFER");
+  assert.equal(calls, 4);
+  approved = changed;
+  assert.equal((await verify({ approvedUrl, sourceUrl })).observedMatch, true);
+  assert.equal(calls, 6);
+});
+
+test("historical observation must detect changed mirror bytes on a second read", async () => {
+  let mirror = "original";
+  const verify = createReviewSourceVerifier({ fetchImpl: async url => new Response(url === approvedUrl ? "original" : mirror, { headers: { "content-type": "video/mp4" } }) });
+  const first = await verify({ approvedUrl, sourceUrl });
+  assert.equal(first.observedMatch ?? first.matched, true);
+  mirror = "replaced";
+  const second = await verify({ approvedUrl, sourceUrl });
+  assert.equal(second.observedMatch ?? second.matched, false);
 });

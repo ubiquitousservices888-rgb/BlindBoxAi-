@@ -36,10 +36,11 @@ function options(overrides = {}) {
 test("historical receipt reconciliation reads only exact IDs and returns separate missing-ID evidence", async () => {
   const s = options();
   const results = await reconcilePublicVideoUrls(s.input);
-  assert.equal(results[0].status, "VERIFIED");
+  assert.equal(results[0].status, "HISTORICAL_OBSERVATION");
   assert.equal(results[0].evidenceScope, "HISTORICAL_OBSERVATION");
   assert.equal(results[0].sourceProof.approvalBound, false);
-  assert.equal(results[0].publicUrl, "https://www.youtube.com/watch?v=AbCdEf12345");
+  assert.equal(results[0].candidatePublicUrl, "https://www.youtube.com/watch?v=AbCdEf12345");
+  assert.equal(results[0].publicUrl, undefined);
   assert.equal(results[1].reason, "MISSING_PROVIDER_POST_ID");
   const reads = s.operations.filter(op => !/query (?:Organizations|Channels)\b/.test(op.query));
   assert.equal(reads.length, 1);
@@ -123,10 +124,10 @@ test("a byte-proven approved-host mirror can reconcile, while a hash mismatch ca
   for (const matched of [true, false]) {
     const s = options({ assets: [{ source: "https://disposable.public.blob.vercel-storage.com/media/review/mirror.mp4" }] });
     let probes = 0;
-    s.input.sourceProbeImpl = async () => ({ matched, method: "SHA256", ...(matched ? {} : { reason: "SOURCE_BYTES_DIFFER" }) });
+    s.input.sourceProbeImpl = async () => ({ matched: false, observedMatch: matched, approvalBound: false, method: "SHA256", ...(matched ? {} : { reason: "SOURCE_BYTES_DIFFER" }) });
     s.input.probeImpl = async () => { probes++; return { status: 200, publicMediaAvailable: true, mediaId: "AbCdEf12345", checkedAt: "2026-10-26T12:00:00Z" }; };
     const [receipt] = await reconcilePublicVideoUrls(s.input);
-    assert.equal(receipt.status, matched ? "VERIFIED" : "UNVERIFIED");
+    assert.equal(receipt.status, matched ? "HISTORICAL_OBSERVATION" : "UNVERIFIED");
     assert.equal(receipt.providerIdentityVerified, true);
     assert.equal(receipt.attributionVerified, true);
     assert.equal(probes, matched ? 1 : 0);
@@ -162,12 +163,12 @@ test("historical direct Gumroad receipts require actual approval and exact capti
         } else throw new Error("Unexpected read-only provider request");
         return new Response(JSON.stringify({ data }));
       },
-      sourceProbeImpl: async () => ({ matched: true, method: "SHA256" }),
+      sourceProbeImpl: async () => ({ matched: false, observedMatch: true, approvalBound: false, method: "SHA256" }),
       probeImpl: async ({ channel }) => { probes++; return { status: 200, publicMediaAvailable: true, mediaId: ids[channel], checkedAt: "2026-11-26T00:00:00Z" }; },
     });
     assert.equal(results.length, 2);
     for (const receipt of results) {
-      assert.equal(receipt.status, valid ? "VERIFIED" : "UNVERIFIED");
+      assert.equal(receipt.status, valid ? "HISTORICAL_OBSERVATION" : "UNVERIFIED");
       if (valid) {
         assert.equal(receipt.monetizationMode, "own_product");
         assert.equal(receipt.attributionVerified, true);
