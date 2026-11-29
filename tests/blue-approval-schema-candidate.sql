@@ -92,6 +92,8 @@ LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $guard$
 DECLARE
   channel text;
   entry jsonb;
+  catalog_url text;
+  tracked_url text;
 BEGIN
   IF TG_OP = 'INSERT' THEN
     IF NEW.approval_snapshot IS NOT NULL OR NEW.approved_at IS NOT NULL OR
@@ -172,6 +174,11 @@ BEGIN
     IF (NEW.approval_snapshot->>'youtube_audience' IN ('made_for_kids','not_made_for_kids')) IS NOT TRUE THEN
       RAISE EXCEPTION 'approval requires explicit YouTube audience' USING ERRCODE = '23514';
     END IF;
+    -- Keep the disposable catalog aligned with lib/review-own-product.mjs.
+    catalog_url := CASE NEW.approval_snapshot->>'own_product_id'
+      WHEN 'fake_check' THEN 'https://ubiquity6.gumroad.com/l/bjfpgf'
+      WHEN 'sports_card_bundle' THEN 'https://ubiquity6.gumroad.com/l/fxloos'
+    END;
     FOREACH channel IN ARRAY ARRAY['youtube','tiktok'] LOOP
       entry := NEW.approval_snapshot->'channels'->channel;
       IF (jsonb_typeof(entry) = 'object' AND
@@ -181,7 +188,15 @@ BEGIN
           entry->>'promotion_mode' IN ('affiliate','own_product','none')) IS NOT TRUE THEN
         RAISE EXCEPTION 'approval requires complete channel snapshots' USING ERRCODE = '23514';
       END IF;
-      IF entry->>'promotion_mode' = 'none' THEN
+      IF entry->>'promotion_mode' = 'own_product' OR NEW.approval_snapshot ? 'own_product_id' THEN
+        tracked_url := catalog_url || '?utm_source=' || channel || '&utm_campaign=bb-' || NEW.research_run_id;
+        IF (entry->>'promotion_mode' = 'own_product' AND
+            NEW.research_run_id ~ '^rv-[a-f0-9]{16}$' AND
+            tracked_url IS NOT NULL AND entry->>'link' = tracked_url AND
+            tracked_url = ANY(string_to_array(entry->>'caption',chr(10)))) IS NOT TRUE THEN
+          RAISE EXCEPTION 'direct-product approval requires matching catalog selection and CTA' USING ERRCODE = '23514';
+        END IF;
+      ELSIF entry->>'promotion_mode' = 'none' THEN
         IF (entry->'link' = 'null'::jsonb) IS NOT TRUE THEN
           RAISE EXCEPTION 'noncommercial approval requires null CTA' USING ERRCODE = '23514';
         END IF;

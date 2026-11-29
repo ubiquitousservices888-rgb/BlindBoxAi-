@@ -18,6 +18,7 @@ INSERT INTO public.review_video_queue (research_run_id,video_url,title,vertical,
 VALUES ('rv-3333333333333333','https://example.invalid/new.mp4','Reviewed title','other_collectible','ready_for_review',repeat('a',64));
 DO $test$
 DECLARE s jsonb; n integer; msg text; constraint_id text; denied_role text;
+  direct_snapshot jsonb; invalid_snapshot jsonb; tracked_link text; channel text;
 BEGIN
   s := jsonb_build_object('schema_version',1,'research_run_id','rv-3333333333333333',
     'video_url','https://example.invalid/new.mp4','reviewed_title','Reviewed title',
@@ -153,6 +154,47 @@ BEGIN
     GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
     IF msg IS DISTINCT FROM 'verified media vertical is immutable' THEN RAISE EXCEPTION 'FAIL verified vertical change before approval refused: unexpected guard %', msg; END IF;
     RAISE NOTICE 'PASS verified vertical change before approval refused';
+  END;
+  direct_snapshot := s || '{"own_product_id":"sports_card_bundle"}';
+  FOREACH channel IN ARRAY ARRAY['youtube','tiktok'] LOOP
+    tracked_link := 'https://ubiquity6.gumroad.com/l/fxloos?utm_source=' || channel ||
+      '&utm_campaign=bb-rv-3333333333333333';
+    direct_snapshot := jsonb_set(direct_snapshot,ARRAY['channels',channel],
+      jsonb_build_object('title','Reviewed title','link',tracked_link,
+        'caption','See' || chr(10) || tracked_link,'landing','Guide','promotion_mode','own_product'));
+  END LOOP;
+  FOR invalid_snapshot IN SELECT snapshot FROM (VALUES
+    (direct_snapshot-'own_product_id'),
+    (direct_snapshot || '{"own_product_id":"unknown"}'),
+    (direct_snapshot || '{"own_product_id":"fake_check"}'),
+    (jsonb_set(jsonb_set(direct_snapshot,'{channels,youtube,link}','"https://example.invalid/other"'),
+      '{channels,youtube,caption}','"https://example.invalid/other"')),
+    (jsonb_set(direct_snapshot,'{channels,youtube,caption}',
+      to_jsonb((direct_snapshot#>>'{channels,youtube,link}') || '&extra=wrong'))),
+    (jsonb_set(direct_snapshot,'{channels,youtube,promotion_mode}','"affiliate"'))
+  ) AS invalid(snapshot) LOOP
+    BEGIN
+      UPDATE public.review_video_queue SET status='approved',approved_at=now(),approval_snapshot=invalid_snapshot
+      WHERE research_run_id='rv-3333333333333333';
+      RAISE EXCEPTION 'FAIL invalid direct-product approval';
+    EXCEPTION WHEN check_violation THEN
+      GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
+      IF msg IS DISTINCT FROM 'direct-product approval requires matching catalog selection and CTA' THEN
+        RAISE EXCEPTION 'FAIL direct-product approval: unexpected guard %', msg;
+      END IF;
+    END;
+  END LOOP;
+  RAISE NOTICE 'PASS missing, unknown, swapped and mismatched owner product selections refused';
+  BEGIN
+    UPDATE public.review_video_queue SET status='approved',approved_at=now(),approval_snapshot=direct_snapshot
+    WHERE research_run_id='rv-3333333333333333';
+    GET DIAGNOSTICS n=ROW_COUNT;
+    IF n<>1 THEN RAISE EXCEPTION 'FAIL approved catalog product'; END IF;
+    RAISE EXCEPTION USING ERRCODE='ZB001', MESSAGE='rollback product control';
+  EXCEPTION WHEN SQLSTATE 'ZB001' THEN
+    GET STACKED DIAGNOSTICS msg = MESSAGE_TEXT;
+    IF msg IS DISTINCT FROM 'rollback product control' THEN RAISE EXCEPTION 'FAIL unexpected rollback reason %', msg; END IF;
+    RAISE NOTICE 'PASS selected catalog product accepted with exact per-channel CTAs';
   END;
   -- Positive control inside a rollback-only subtransaction: do not consume the approval.
   BEGIN
