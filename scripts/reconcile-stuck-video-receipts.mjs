@@ -29,7 +29,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
       row: index + 1, status: row.status, reason: row.reason, publicCheckReason: row.publicCheckReason,
     }))));
     console.log("STUCK_REVIEW_SUMMARY: " + report.reviewable + "/" + report.reviewed +
-      " historical observations available for owner review (not approval proof); " + report.unresolved + " incomplete observations; zero writes; zero posts");
+      " historical observations available for owner review (not approval proof); " + report.unresolved + " remain unverified; zero writes; zero posts");
     if (report.unresolved) process.exitCode = 2;
   } catch {
     console.error("STUCK_REVIEW_RECEIPTS: FAIL_CLOSED — invalid snapshot, credentials unavailable, or provider read failed; no posts or database writes");
