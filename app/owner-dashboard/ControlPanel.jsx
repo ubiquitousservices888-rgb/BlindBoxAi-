@@ -111,14 +111,14 @@ export default function ControlPanel({ activeCode }) {
         cache: "no-store",
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || "Unable to start Blue Live Verify.");
+      if (!response.ok) throw new Error(data.error || "Unable to run the owner workflow check.");
       blueDispatchStartedAt.current = Date.now();
-      setBlueMessage("BLUE LIVE VERIFY STARTED — production owner flow is being tested. Publishing is not part of this verification.");
+      setBlueMessage("Owner workflow check started.");
       setTimeout(() => void load(), 1200);
     } catch (cause) {
       setBlueDispatchPending(false);
       blueDispatchStartedAt.current = 0;
-      setError(cause instanceof Error ? cause.message : "Unable to start Blue Live Verify.");
+      setError(cause instanceof Error ? cause.message : "Unable to run the owner workflow check.");
     } finally {
       setBlueBusy(false);
     }
@@ -142,11 +142,11 @@ export default function ControlPanel({ activeCode }) {
         .inner{position:relative;z-index:1}.head{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}.head h2{margin:0;font-size:1.35rem}.online{font:800 .72rem/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em}
         .orb{display:inline-block;width:10px;height:10px;border-radius:50%;background:#22c55e;margin-right:8px;box-shadow:0 0 0 0 rgba(34,197,94,.7);animation:pulse 1.8s ease-out infinite}
         .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:16px 0}.metric{position:relative;border:1px solid rgba(148,163,184,.22);border-radius:14px;padding:13px;background:rgba(15,23,42,.72);transition:transform .25s ease,box-shadow .25s ease}.metric.flash{transform:translateY(-2px);box-shadow:0 0 0 1px #38bdf8,0 0 28px rgba(56,189,248,.35)}.label{font-size:.72rem;color:#94a3b8;text-transform:uppercase;letter-spacing:.06em}.value{font-size:1.7rem;font-weight:900;margin-top:5px}.sub{font-size:.72rem;color:#94a3b8;margin-top:3px}
-        .blue{width:100%;border:1px solid rgba(147,197,253,.9);border-radius:14px;padding:15px 18px;background:linear-gradient(135deg,#1d4ed8,#2563eb 48%,#0ea5e9);color:white;font-weight:950;letter-spacing:.08em;box-shadow:0 0 30px rgba(37,99,235,.3);cursor:pointer;animation:blueGlow 2.2s ease-in-out infinite}.blue:disabled{cursor:not-allowed;opacity:.65;animation:none}.blue[data-active="true"]{background:linear-gradient(135deg,#075985,#0284c7,#06b6d4)}
+        .diagnostic{border:1px solid #94a3b8;border-radius:10px;padding:11px 15px;background:#334155;color:#fff;font-weight:700;cursor:pointer}.diagnostic:disabled{cursor:not-allowed;opacity:.65}
         .workflow-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:9px;margin-top:16px}.workflow{display:block;border:1px solid rgba(148,163,184,.18);border-radius:11px;padding:10px;background:rgba(2,6,23,.45);color:inherit;text-decoration:none;min-width:0}.workflow strong{display:block;font-size:.76rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.state{display:flex;align-items:center;gap:7px;margin-top:7px;font:800 .68rem/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;text-transform:uppercase}.dot{width:8px;height:8px;border-radius:50%;background:#64748b}.dot[data-state="success"]{background:#22c55e;box-shadow:0 0 9px rgba(34,197,94,.8)}.dot[data-state="active"]{background:#38bdf8;box-shadow:0 0 10px rgba(56,189,248,.9);animation:pulseDot 1s ease-in-out infinite}.dot[data-state="failed"]{background:#ef4444;box-shadow:0 0 9px rgba(239,68,68,.7)}.dot[data-state="skipped"]{background:#f59e0b}
         .feed{margin-top:16px;border-top:1px solid rgba(148,163,184,.16);padding-top:12px}.feed-head{display:flex;justify-content:space-between;gap:10px;align-items:center}.feed-list{display:grid;gap:7px;margin-top:9px}.click{display:grid;grid-template-columns:auto 1fr auto;gap:9px;align-items:center;padding:8px 10px;border-radius:10px;background:rgba(15,23,42,.55);font-size:.74rem}.provider{font-weight:900}.muted{color:#94a3b8}.statusline{margin:10px 0 0;font-size:.76rem;color:#bfdbfe}
-        @keyframes sweep{to{transform:rotate(360deg)}}@keyframes pulse{70%{box-shadow:0 0 0 9px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}@keyframes blueGlow{0%,100%{box-shadow:0 0 22px rgba(37,99,235,.28)}50%{box-shadow:0 0 42px rgba(14,165,233,.48)}}@keyframes pulseDot{0%,100%{opacity:.55}50%{opacity:1}}
-        @media (prefers-reduced-motion:reduce){.control-room:before,.orb,.blue,.dot[data-state="active"]{animation:none!important}.metric{transition:none}}
+        @keyframes sweep{to{transform:rotate(360deg)}}@keyframes pulse{70%{box-shadow:0 0 0 9px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}@keyframes pulseDot{0%,100%{opacity:.55}50%{opacity:1}}
+        @media (prefers-reduced-motion:reduce){.control-room:before,.orb,.dot[data-state="active"]{animation:none!important}.metric{transition:none}}
       `}</style>
       <div className="inner">
         <div className="head">
@@ -162,10 +162,10 @@ export default function ControlPanel({ activeCode }) {
           <div className="metric"><div className="label">Actions green</div><div className="value">{summary.success ?? "—"}</div><div className="sub">{summary.failed ?? 0} failed · {summary.active ?? 0} active</div></div>
         </div>
 
-        <button className="blue" data-active={blueActive || blueDispatchPending ? "true" : "false"} type="button" onClick={runBlueVerify} disabled={blueBusy || blueActive || blueDispatchPending || blueVerified}>
-          {blueBusy ? "STARTING BLUE LIVE VERIFY…" : blueDispatchPending ? "BLUE LIVE VERIFY DISPATCHED…" : blueActive ? "BLUE LIVE VERIFY RUNNING…" : blueVerified ? "BLUE LIVE VERIFIED" : "BLUE LIVE VERIFY"}
+        <button className="diagnostic" type="button" onClick={runBlueVerify} disabled={blueBusy || blueActive || blueDispatchPending || blueVerified}>
+          {blueBusy || blueDispatchPending ? "Starting workflow check…" : blueActive ? "Workflow check running…" : blueVerified ? "Workflow check passed" : "Run owner workflow check"}
         </button>
-        <p className="statusline">Blue Live Verify checks production upload → owner queue → authorization boundary → cleanup. It does not publish, purchase, or contact anyone.</p>
+        <p className="statusline">Checks the upload, review queue, owner access and test-file cleanup.</p>
         {blueMessage ? <p role="status" className="statusline">{blueMessage}</p> : null}
         {error ? <p role="alert" style={{ color: "#fca5a5", fontWeight: 800 }}>{error}</p> : null}
 
