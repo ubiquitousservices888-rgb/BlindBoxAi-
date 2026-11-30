@@ -13,6 +13,7 @@ import { bindOwnProductPolicy } from "../lib/review-own-product.mjs";
 import { assertPublicMp4 } from "../lib/buffer-media-safety.mjs";
 import { probeYoutubeShortsMedia } from "../lib/review-shorts-preflight.mjs";
 import { normalizeReviewRunId } from "../lib/review-run-id.mjs";
+import { verifyApprovalSnapshot } from "../lib/review-approval-identity.mjs";
 import {
   assertApprovedReviewVideoUrl,
   cappedPublishChannels,
@@ -141,6 +142,9 @@ try {
   if (!dryRun) required(leaseToken, "queue lease token");
   // The authenticated peek/claim endpoint omits status from its projection.
   // Only a successful claim with a lease is allowed to supply publishing.
+  if (item.duplicate_review_status === "suspected_reencode") {
+    throw new Error("Video is held as a suspected re-encode; resolve duplicate hold before publishing");
+  }
   const promotionItem = { ...item, status: item.status ?? (dryRun ? "approved" : "publishing") };
   const promotionPolicy = bindOwnProductPolicy(promotionItem);
   const titleNeedsRepair = !promotionPolicy.hasRun(item.research_run_id) && !isPublicVideoTitle(item.title);
@@ -229,6 +233,13 @@ try {
   let rowComplete = false;
   for (const channel of channels) {
     const { campaignId, source, caption } = buildReviewCaption(promotionItem, channel, publicTitle, promotionPolicy);
+    verifyApprovalSnapshot({
+        snapshot: item.approval_snapshot,
+        expectedDigest: item.approval_digest,
+        row: promotionItem,
+        youtubeAudience: channel === "youtube" ? youtubeAudience : undefined,
+        promotionPolicy,
+      });
     const result = await publisher({
       channel,
       videoUrl: safeVideoUrl,
@@ -237,6 +248,8 @@ try {
       title: publicTitle,
       youtubeCategoryId: "17",
       youtubeMadeForKids: channel === "youtube" ? youtubeAudience === "made_for_kids" : undefined,
+      expectedApprovalSnapshot: item.approval_snapshot,
+      expectedApprovalDigest: item.approval_digest,
       acceptedPostId: item.buffer_post_ids?.[channel],
       onAccepted: async ({ postId }) => {
         console.log(`REVIEW_QUEUE_BUFFER_POST_ACCEPTED: ${channel}:${postId}`);
