@@ -191,7 +191,7 @@ export default function DashboardClient() {
         method: "POST",
         headers: { Authorization: `Bearer ${activeCode}`, "Content-Type": "application/json" },
         cache: "no-store",
-        body: JSON.stringify({ videoUrl, researchRunId, reviewedTitle, youtubeAudience: reviewAudience[researchRunId] }),
+        body: JSON.stringify({ videoUrl, researchRunId, reviewedTitle, youtubeAudience: reviewAudience[researchRunId], ...(reviewItems.find((r) => r.researchRunId === researchRunId)?.captionPreview ? { expectedChannels: reviewItems.find((r) => r.researchRunId === researchRunId).captionPreview } : {}), ...(reviewItems.find((r) => r.researchRunId === researchRunId)?.mediaSha256 ? { mediaSha256: reviewItems.find((r) => r.researchRunId === researchRunId).mediaSha256 } : {}) }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Unable to approve this review video.");
@@ -222,7 +222,7 @@ export default function DashboardClient() {
         method: "POST",
         headers: { Authorization: `Bearer ${activeCode}`, "Content-Type": "application/json" },
         cache: "no-store",
-        body: JSON.stringify({ videoUrl: item.mediaUrl, researchRunId: item.researchRunId, reviewedTitle: item.title, youtubeAudience: reviewAudience[item.researchRunId] }),
+        body: JSON.stringify({ videoUrl: item.mediaUrl, researchRunId: item.researchRunId, reviewedTitle: item.title, youtubeAudience: reviewAudience[item.researchRunId], ...(item.captionPreview ? { expectedChannels: item.captionPreview } : {}), ...(item.mediaSha256 ? { mediaSha256: item.mediaSha256 } : {}) }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Unable to publish this approved video.");

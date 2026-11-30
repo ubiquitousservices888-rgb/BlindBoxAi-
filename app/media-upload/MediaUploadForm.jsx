@@ -130,14 +130,14 @@ async function stageForResearch({ accessCode, blob, title, file, metadata }) {
   return body;
 }
 
-async function approveVideo({ accessCode, videoUrl, researchRunId, reviewedTitle, youtubeAudience }) {
+async function approveVideo({ accessCode, videoUrl, researchRunId, reviewedTitle, youtubeAudience, mediaSha256, expectedChannels }) {
   const response = await fetch("/api/owner/approve-review", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessCode}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ videoUrl, researchRunId, reviewedTitle, youtubeAudience: youtubeAudience }),
+    body: JSON.stringify({ videoUrl, researchRunId, reviewedTitle, youtubeAudience: youtubeAudience, ...(mediaSha256 ? { mediaSha256 } : {}), ...(expectedChannels ? { expectedChannels } : {}) }),
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body?.error || "Unable to approve this video.");

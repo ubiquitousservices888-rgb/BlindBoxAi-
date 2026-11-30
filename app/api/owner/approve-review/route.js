@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { assertOwnerCode } from "../../../../lib/evidence";
 import { dispatchApprovedReviewPublication } from "../../../../lib/owner-review-launch.mjs";
 import { reviewCaptionPreview } from "../../../../lib/review-caption.mjs";
+import { buildApprovalSnapshot } from "../../../../lib/review-approval-identity.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,6 +17,21 @@ const REVIEW_QUEUE_URL = "https://lazzdoadoqzrzlarerfx.supabase.co/functions/v1/
 
 function unauthorized() {
   return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: PRIVATE_HEADERS });
+}
+
+function previewDrifted(expectedChannels, actualPreview) {
+  if (!Array.isArray(expectedChannels)) return false;
+  if (expectedChannels.length !== actualPreview.length) return true;
+  return actualPreview.some((actual) => {
+    const expected = expectedChannels.find((entry) => entry?.channel === actual.channel);
+    if (!expected || expected.ok !== true || actual.ok !== true) return true;
+    return (
+      expected.title !== actual.title ||
+      expected.link !== actual.link ||
+      expected.caption !== actual.caption ||
+      expected.landing !== actual.landing
+    );
+  });
 }
 
 export async function POST(request) {
@@ -73,6 +89,12 @@ export async function POST(request) {
   if (!row) {
     return NextResponse.json({ error: "This video is no longer waiting for approval or publishing. Refresh the dashboard." }, { status: 409, headers: PRIVATE_HEADERS });
   }
+  if (row.duplicate_review_status === "suspected_reencode") {
+    return NextResponse.json(
+      { error: "This video is held as a suspected re-encode of an existing video. Resolve the duplicate hold before approving." },
+      { status: 409, headers: PRIVATE_HEADERS },
+    );
+  }
   if (reviewedTitle !== String(row.title ?? "")) {
     return NextResponse.json({ error: "This video changed after you reviewed it. Refresh and review it again." }, { status: 409, headers: PRIVATE_HEADERS });
   }
@@ -84,6 +106,33 @@ export async function POST(request) {
       { status: 422, headers: PRIVATE_HEADERS },
     );
   }
+  if (previewDrifted(body?.expectedChannels, preview)) {
+    return NextResponse.json(
+      { error: "This video or its promotion preview changed after you reviewed it. Refresh and review it again." },
+      { status: 409, headers: PRIVATE_HEADERS },
+    );
+  }
+
+  let approvalBundle;
+  try {
+    approvalBundle = buildApprovalSnapshot({
+      row,
+      youtubeAudience,
+      mediaSha256: typeof body?.mediaSha256 === "string" ? body.mediaSha256 : undefined,
+      preview,
+    });
+  } catch (identityError) {
+    return NextResponse.json(
+      { error: identityError instanceof Error ? identityError.message : "Immutable approval identity could not be verified." },
+      { status: 409, headers: PRIVATE_HEADERS },
+    );
+  }
+  if (typeof body?.expectedApprovalDigest === "string" && body.expectedApprovalDigest && body.expectedApprovalDigest !== approvalBundle.digest) {
+    return NextResponse.json(
+      { error: "Approval identity changed after preview. Refresh and review it again." },
+      { status: 409, headers: PRIVATE_HEADERS },
+    );
+  }
 
   try {
     const response = await fetch(REVIEW_QUEUE_URL, {
@@ -92,14 +141,28 @@ export async function POST(request) {
         Authorization: `Bearer ${ownerCode}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ action: "approve", videoUrl }),
+      body: JSON.stringify({
+        action: "approve",
+        researchRunId,
+        videoUrl,
+        mediaSha256: approvalBundle.snapshot.media_sha256,
+        reviewedTitle,
+        canonicalPublicTitle: approvalBundle.snapshot.canonical_public_title,
+        youtubeAudience,
+        ownProductId: approvalBundle.snapshot.own_product_id || null,
+        approvalSnapshot: approvalBundle.snapshot,
+        approvalDigest: approvalBundle.digest,
+      }),
       cache: "no-store",
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) {
       return NextResponse.json({ error: result?.error || "Unable to approve this review video." }, { status: response.status, headers: PRIVATE_HEADERS });
     }
-    if (String(result?.research_run_id ?? "") !== researchRunId) {
+    if (
+      String(result?.research_run_id ?? "") !== researchRunId ||
+      (result?.approval_digest && result.approval_digest !== approvalBundle.digest)
+    ) {
       return NextResponse.json(
         { error: "Approval response did not match the exact reviewed video.", launch: { status: "blocked_identity_mismatch" } },
         { status: 409, headers: PRIVATE_HEADERS },

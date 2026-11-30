@@ -11,6 +11,7 @@ import { NextResponse } from "next/server";
 import { verifyGitHubOidcRequest } from "../../../../lib/github-oidc.mjs";
 import { resolvePublicVideoTitle } from "../../../../lib/public-video-title.mjs";
 import { assertYoutubeShortsMetadata } from "../../../../lib/review-shorts-eligibility.mjs";
+import { buildApprovalSnapshot } from "../../../../lib/review-approval-identity.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -268,10 +269,38 @@ export async function POST(request) {
     }
     const researchRunId = clean(body.researchRunId, 40);
     const videoUrl = canonicalReviewVideoUrl(body.videoUrl);
-    if (!/^rv-[a-f0-9]{16}$/.test(researchRunId) || !videoUrl) {
+    const youtubeAudience = clean(body.youtubeAudience || (hairSalonWorkflow ? "not_made_for_kids" : ""), 32);
+    if (!/^rv-[a-f0-9]{16}$/.test(researchRunId) || !videoUrl || !["made_for_kids", "not_made_for_kids"].includes(youtubeAudience)) {
       return json({ error: "invalid_approval_target" }, 400);
     }
-    const approved = await reviewQueue(ownerCode, { action: "approve", videoUrl });
+    const listed = await reviewQueue(ownerCode, { action: "list", includeApproved: true });
+    const row = (Array.isArray(listed.data?.items) ? listed.data.items : [])
+      .find((item) => item?.research_run_id === researchRunId && item?.video_url === videoUrl);
+    if (!row) {
+      return json({ error: "review_target_not_found" }, 409);
+    }
+    let approvalBundle;
+    try {
+      approvalBundle = buildApprovalSnapshot({
+        row,
+        youtubeAudience,
+        mediaSha256: typeof body.sha256 === "string" ? body.sha256 : row.media_sha256,
+      });
+    } catch {
+      return json({ error: "invalid_approval_identity" }, 409);
+    }
+    const approved = await reviewQueue(ownerCode, {
+      action: "approve",
+      researchRunId,
+      videoUrl,
+      mediaSha256: approvalBundle.snapshot.media_sha256,
+      reviewedTitle: approvalBundle.snapshot.reviewed_title,
+      canonicalPublicTitle: approvalBundle.snapshot.canonical_public_title,
+      youtubeAudience,
+      ownProductId: approvalBundle.snapshot.own_product_id || null,
+      approvalSnapshot: approvalBundle.snapshot,
+      approvalDigest: approvalBundle.digest,
+    });
     if (!approved.response.ok || approved.data?.state !== "APPROVED") {
       return json({ error: approved.data?.error || "review_approval_failed" }, approved.response.status || 502);
     }
@@ -480,6 +509,7 @@ export async function POST(request) {
         body: {
           videoUrl: canonicalVideoUrl,
           title,
+          sha256: actualHash,
           sizeBytes: bytes.byteLength,
           durationSeconds,
           width,

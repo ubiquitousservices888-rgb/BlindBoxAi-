@@ -17,6 +17,7 @@ const PRIVATE_HEADERS = {
 
 const REVIEW_QUEUE_URL = `${BLINDBOXAI_SUPABASE_ORIGIN}/functions/v1/review-video-queue`;
 const REVIEW_MEDIA_BASE = `${BLINDBOXAI_SUPABASE_ORIGIN}/storage/v1/object/public/blindboxai-review-videos/`;
+const ALLOWED_OWN_PRODUCTS = new Set(["fake_check", "sports_card_bundle"]);
 
 function unauthorized() {
   return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: PRIVATE_HEADERS });
@@ -58,6 +59,13 @@ export async function POST(request) {
     return NextResponse.json({ error: cause.message }, { status: 400, headers: PRIVATE_HEADERS });
   }
 
+  const selectedProduct = typeof body?.selectedProduct === "string" && body.selectedProduct.trim()
+    ? body.selectedProduct.trim()
+    : undefined;
+  if (selectedProduct !== undefined && !ALLOWED_OWN_PRODUCTS.has(selectedProduct)) {
+    return NextResponse.json({ error: "Invalid or ambiguous product selection." }, { status: 400, headers: PRIVATE_HEADERS });
+  }
+
   // Independently prove stored bytes before staging fingerprinted mobile uploads.
   // Legacy non-mobile render and verification callers keep their existing path.
   const videoUrl = typeof body?.videoUrl === "string" ? body.videoUrl : "";
@@ -68,6 +76,9 @@ export async function POST(request) {
   if (body?.uploadKind !== undefined && body.uploadKind !== "fingerprinted_mobile") {
     return NextResponse.json({ error: "Invalid review upload kind." }, { status: 400, headers: PRIVATE_HEADERS });
   }
+  let verifiedMediaSha256 = typeof body?.sha256 === "string" && /^[a-f0-9]{64}$/i.test(body.sha256.trim())
+    ? body.sha256.trim().toLowerCase()
+    : undefined;
   if (fingerprinted) {
     if (!isCanonicalReviewUploadPath(path) || videoUrl !== canonicalReviewUploadUrl(path)) {
       return NextResponse.json({ error: "Invalid fingerprinted video URL." }, { status: 400, headers: PRIVATE_HEADERS });
@@ -81,6 +92,12 @@ export async function POST(request) {
     if (proof.body?.verified !== true || proof.body.path !== path || proof.body.publicUrl !== videoUrl) {
       return NextResponse.json({ error: "Uploaded video is not verified. Retry staging after storage is available." }, { status: 409, headers: PRIVATE_HEADERS });
     }
+    const pathSha256 = path.slice("media/review/sha256-".length, -4);
+    const proofSha256 = typeof proof.body?.mediaSha256 === "string" ? proof.body.mediaSha256.toLowerCase() : pathSha256;
+    if (proofSha256 !== pathSha256) {
+      return NextResponse.json({ error: "Uploaded video fingerprint mismatch." }, { status: 409, headers: PRIVATE_HEADERS });
+    }
+    verifiedMediaSha256 = proofSha256;
   }
 
   try {
@@ -94,6 +111,9 @@ export async function POST(request) {
         action: "stage",
         videoUrl: body?.videoUrl,
         title: publicTitle,
+        canonicalPublicTitle: publicTitle,
+        ...(verifiedMediaSha256 ? { mediaSha256: verifiedMediaSha256 } : {}),
+        ...(selectedProduct ? { selectedProduct } : {}),
         sizeBytes: body?.sizeBytes,
         durationSeconds: body?.durationSeconds,
         width: body?.width,
