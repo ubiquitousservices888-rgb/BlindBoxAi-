@@ -85,7 +85,7 @@ test("server verifies actual stored bytes, length and fixed media URL", async ()
     assert.equal(init.headers, undefined);
     return response(data, status, type, url);
   } });
-  assert.deepEqual(await verify("same"), { verified: true, path, publicUrl });
+  assert.deepEqual(await verify("same"), { verified: true, path, publicUrl, mediaSha256: path.match(/sha256-([a-f0-9]{64})\.mp4$/)[1] });
   for (const missing of [400, 404]) assert.deepEqual(await verify("missing", missing), { verified: false });
   for (const args of [["else"], ["sam"], ["same!"], ["same", 206], ["same", 200, "text/html"], ["same", 200, "video/mp4", "https://wrong.example"]]) await assert.rejects(() => verify(...args));
   await assert.rejects(() => verifyReviewUpload({ path: "media/review/legacy.mp4", sizeBytes: 4, fetchImpl: () => assert.fail("unexpected fetch") }));
