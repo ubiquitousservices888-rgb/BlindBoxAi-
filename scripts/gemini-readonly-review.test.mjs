@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildGeminiReviewRequest, reviewWithGemini, GEMINI_REVIEW_MODEL } from "../lib/gemini-readonly-review.mjs";
 const valid = { candidates: [{ finishReason: "STOP", content: { parts: [{ text: "Check the null case." }] } }] };
-const fake = (data = valid, status = 200, redirected = false) => async (_url, options) => {
+const fake = (data = valid, status = 200, redirected = false) => async (url, options) => {
+  assert.equal(url, "https://gemini-review.invalid/offline-fixture");
   assert.equal(options.method, "POST");
   assert.equal(options.redirect, "error");
   assert.equal(options.headers["x-goog-api-key"], "fixture-only");
