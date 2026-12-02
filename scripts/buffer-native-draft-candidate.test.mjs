@@ -63,6 +63,10 @@ async function handoff(item, target, permission, ledger, send) {
   ledger.set(key, { identity, result: { state: 'RECONCILIATION_REQUIRED' } });
   const response = await send({ query: mutation, variables: { input } });
   const post = response?.data?.createPost?.post;
+  // Retain an observed provider ID for read-only reconciliation, not approval proof.
+  if (typeof post?.id === 'string' && post.id.trim()) {
+    ledger.set(key, { identity, result: { state: 'RECONCILIATION_REQUIRED', observedPostId: post.id } });
+  }
   if (response?.errors || !post?.id || !['draft', 'needs_approval'].includes(post.status) ||
       post.channelId !== input.channelId || post.text !== input.text) {
     throw new Error('Draft receipt not verified; reconcile without retry');
@@ -118,12 +122,16 @@ test('missing rights, disclosure, explicit audience, altered CTA, wrong channel 
 });
 
 test('transport loss and non-draft receipt remain blocked on retry', async () => {
-  for (const sendFailure of [async () => { throw new Error('lost response'); }, async ({ variables: { input } }) => ({ data: { createPost: { post: { ...validReceipt(input).data.createPost.post, status: 'scheduled' } } } })]) {
+  for (const [sendFailure, expected] of [
+    [async () => { throw new Error('lost response'); }, { state: 'RECONCILIATION_REQUIRED' }],
+    [async ({ variables: { input } }) => ({ data: { createPost: { post: { ...validReceipt(input).data.createPost.post, status: 'scheduled' } } } }),
+      { state: 'RECONCILIATION_REQUIRED', observedPostId: 'draft-test-youtube' }],
+  ]) {
     const ledger = new Map(); let calls = 0;
     const send = async body => { calls++; return sendFailure(body); };
     const item = fixture('youtube');
     await assert.rejects(handoff(item, target('youtube'), 'requires_approval', ledger, send));
-    assert.deepEqual(await handoff(item, target('youtube'), 'requires_approval', ledger, send), { state: 'RECONCILIATION_REQUIRED' });
+    assert.deepEqual(await handoff(item, target('youtube'), 'requires_approval', ledger, send), expected);
     assert.equal(calls, 1);
   }
 });
@@ -137,5 +145,33 @@ test('same content hash on different URL or run cannot create another draft for 
   const next = { ...item, run: nextRun, cta: item.cta.replace(run, nextRun), caption: item.caption.replace(run, nextRun) };
   await assert.rejects(handoff(next, target('youtube'), 'requires_approval', ledger, send), /different draft identity/);
   await assert.rejects(handoff({ ...item, media: 'https://other.example/file.mp4' }, target('youtube'), 'requires_approval', ledger, send));
+  assert.equal(calls, 1);
+});
+
+test('ambiguous receipt retains observed ID for reconciliation but never approves or retries', async () => {
+  const ledger = new Map(); let calls = 0;
+  const item = fixture('youtube');
+  const send = async ({ variables: { input } }) => {
+    calls++;
+    return { data: { createPost: { post: { ...validReceipt(input).data.createPost.post, status: 'scheduled' } } } };
+  };
+  await assert.rejects(handoff(item, target('youtube'), 'requires_approval', ledger, send), /reconcile without retry/);
+  assert.deepEqual(await handoff(item, target('youtube'), 'requires_approval', ledger, send), {
+    state: 'RECONCILIATION_REQUIRED', observedPostId: 'draft-test-youtube',
+  });
+  assert.equal(calls, 1);
+});
+
+test('concurrent same-media claims cannot create two drafts while first request is outstanding', async () => {
+  const ledger = new Map(); let calls = 0; let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const item = fixture('youtube');
+  const send = async ({ variables: { input } }) => { calls++; await pending; return validReceipt(input); };
+  const first = handoff(item, target('youtube'), 'requires_approval', ledger, send);
+  try {
+    assert.deepEqual(await handoff(item, target('youtube'), 'requires_approval', ledger, send), { state: 'RECONCILIATION_REQUIRED' });
+    assert.equal(calls, 1);
+  } finally { release(); }
+  assert.deepEqual(await first, { state: 'AWAITING_OWNER', id: 'draft-test-youtube', published: false });
   assert.equal(calls, 1);
 });
