@@ -1,0 +1,74 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createBufferDraftLedger } from '../lib/buffer-draft-ledger.mjs';
+import { claimNativeDraft } from '../lib/buffer-draft-claim.mjs';
+
+const url = 'https://lazzdoadoqzrzlarerfx.supabase.co';
+const key = 'a'.repeat(64), identity = 'b'.repeat(64);
+function server() {
+  const rows = new Map();
+  const calls = [];
+  const fetchImpl = async (target, init) => {
+    const q = target.searchParams;
+    assert.equal(target.origin, url);
+    assert.equal(init.redirect, 'error');
+    calls.push(init.method);
+    const body = init.body && JSON.parse(init.body);
+    const reply = value => Response.json(value);
+    if (init.method === 'POST') {
+      assert.equal(init.headers.Prefer, 'resolution=ignore-duplicates,return=representation');
+      assert.equal(q.get('on_conflict'), 'claim_key');
+      if (rows.has(body.claim_key)) return reply([]);
+      const row = { ...body, observed_post_id: null, confirmed: false };
+      rows.set(body.claim_key, row);
+      return reply([row]);
+    }
+    const row = rows.get(q.get('claim_key')?.slice(3));
+    if (init.method === 'GET') return reply(row ? [row] : []);
+    if (!row || q.get('identity') !== `eq.${row.identity}` || row.confirmed) return reply([]);
+    if ('observed_post_id' in body && row.observed_post_id !== null && row.observed_post_id !== body.observed_post_id) return reply([]);
+    if ('confirmed' in body && q.get('observed_post_id') !== `eq.${row.observed_post_id}`) return reply([]);
+    Object.assign(row, body);
+    return reply([row]);
+  };
+  return { rows, calls, adapter: () => createBufferDraftLedger({ url, serviceKey: 'test-only', fetchImpl }) };
+}
+
+test('separate adapters share one claim; receipt cannot be overwritten or confirmed under wrong identity', async () => {
+  const s = server();
+  const a = s.adapter(), b = s.adapter();
+  const outcomes = await Promise.all([a.claim({ key, identity }), b.claim({ key, identity })]);
+  assert.equal(outcomes.filter(x => x.acquired).length, 1);
+  assert.deepEqual(await b.claim({ key, identity: 'c'.repeat(64) }), { identity, acquired: false });
+  await a.observe({ key, identity, id: 'post_1' });
+  await assert.rejects(b.observe({ key, identity, id: 'post_2' }), /checkpoint/);
+  await assert.rejects(b.confirm({ key, identity: 'c'.repeat(64), id: 'post_1' }), /confirmation/);
+  await assert.rejects(b.confirm({ key, identity, id: 'post_2' }), /confirmation/);
+  await b.confirm({ key, identity, id: 'post_1' });
+  assert.equal(s.rows.get(key).confirmed, true);
+  await assert.rejects(b.observe({ key, identity, id: 'post_1' }), /checkpoint/);
+  assert.equal((await s.adapter().claim({ key, identity })).acquired, false);
+});
+
+test('lost Buffer response leaves persistent claim across adapter replacement', async () => {
+  const s = server(); let sends = 0;
+  const args = { run: 'rv-0123456789abcdef', mediaSha: key, destination: 'yt',
+    input: { channelId: 'yt', text: 'reviewed', saveToDraft: true, needsApproval: true, mode: 'addToQueue', schedulingType: 'notification' },
+    send: async () => { sends++; throw new Error('lost'); }, verify: async () => true };
+  await assert.rejects(claimNativeDraft({ ...args, ledger: s.adapter() }), /lost/);
+  assert.deepEqual(await claimNativeDraft({ ...args, ledger: s.adapter() }), { state: 'RECONCILIATION_REQUIRED' });
+  assert.equal(sends, 1);
+});
+
+test('reject wrong project, unsafe IDs and malformed server responses', async () => {
+  const s = server();
+  assert.throws(() => createBufferDraftLedger({ url: 'https://other.supabase.co', serviceKey: 'test-only' }), /dedicated/);
+  assert.throws(() => createBufferDraftLedger({ url, serviceKey: '' }), /credential/);
+  await assert.rejects(s.adapter().claim({ key: 'bad', identity }), /identity/);
+  await assert.rejects(s.adapter().observe({ key, identity, id: 'p),or(' }), /identity/);
+  assert.deepEqual(s.calls, []);
+  const a = createBufferDraftLedger({ url, serviceKey: 'test-only', fetchImpl: async () => Response.json([{}, {}]) });
+  await assert.rejects(a.claim({ key, identity }), /Ambiguous/);
+  const b = createBufferDraftLedger({ url, serviceKey: 'test-only', fetchImpl: async () => new Response('denied', { status: 403 }) });
+  await assert.rejects(b.claim({ key, identity }), /HTTP 403/);
+});
