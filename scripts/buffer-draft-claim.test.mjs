@@ -73,3 +73,17 @@ test('payload is snapshotted before claim awaits', async () => {
   args.send = async payload => { assert.equal(payload.text, 'reviewed'); return send(payload); };
   assert.equal((await claimNativeDraft(args)).published, false);
 });
+
+test('empty GraphQL errors array is not an error when receipt and readback match', async () => {
+  const { args, receipt } = fixture();
+  receipt.errors = [];
+  assert.deepEqual(await claimNativeDraft(args), { state: 'AWAITING_OWNER', id: 'p1', published: false });
+});
+
+test('nonempty GraphQL errors array remains fail-closed without retry', async () => {
+  const { args, receipt, events } = fixture();
+  receipt.errors = [{ message: 'provider rejected request' }];
+  await assert.rejects(claimNativeDraft(args), /Ambiguous draft receipt/);
+  assert.deepEqual(await claimNativeDraft(args), { state: 'RECONCILIATION_REQUIRED' });
+  assert.equal(events.filter(e => e === 'send').length, 1);
+});
