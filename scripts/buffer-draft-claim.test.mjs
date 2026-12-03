@@ -15,18 +15,59 @@ function fixture() {
     async confirm({ key }) { events.push('confirm'); rows.get(key).confirmed = true; },
   };
   const input = { channelId: 'yt', text: 'reviewed', saveToDraft: true, needsApproval: true,
-    mode: 'addToQueue', schedulingType: 'notification' };
+    mode: 'addToQueue', schedulingType: 'notification',
+    assets: [{ video: { url: 'https://media.example/approved.mp4' } }],
+    metadata: { youtube: { title: 'Approved title', madeForKids: false, isAiGenerated: true } } };
+  const expectedInput = structuredClone(input);
   const receipt = { data: { createPost: { post: { id: 'p1', channelId: 'yt', text: 'reviewed', status: 'needs_approval' } } } };
   const args = { run: 'rv-0123456789abcdef', mediaSha: 'a'.repeat(64), destination: 'yt', input, ledger,
     send: async () => { events.push('send'); return receipt; },
-    verify: async () => { events.push('verify'); return true; } };
+    verify: async ({ id, input: actual }) => {
+      assert.equal(id, 'p1');
+      assert.deepEqual(actual, expectedInput);
+      events.push('verify'); return true;
+    } };
   return { args, events, rows, receipt };
 }
 
 test('persist claim and observed ID before verification and confirmation', async () => {
-  const { args, events } = fixture();
-  assert.deepEqual(await claimNativeDraft(args), { state: 'AWAITING_OWNER', id: 'p1', published: false });
-  assert.deepEqual(events, ['claim', 'send', 'observe', 'verify', 'confirm']);
+  const { args, events, rows } = fixture();
+  let releaseObserve, releaseVerify;
+  const observeGate = new Promise(resolve => { releaseObserve = resolve; });
+  const verifyGate = new Promise(resolve => { releaseVerify = resolve; });
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  const observe = args.ledger.observe;
+  const verify = args.verify;
+  args.ledger.observe = async data => {
+    events.push('observe-start');
+    await observeGate;
+    await observe(data);
+  };
+  args.verify = async data => {
+    events.push('verify-start');
+    await verifyGate;
+    return verify(data);
+  };
+  const pending = claimNativeDraft(args);
+  // Observe any early rejection without suppressing it at the final await.
+  pending.catch(() => {});
+  try {
+    await tick();
+    assert.deepEqual(events, ['claim', 'send', 'observe-start']);
+    assert.equal([...rows.values()][0].id, undefined);
+    releaseObserve();
+    await tick();
+    assert.deepEqual(events, ['claim', 'send', 'observe-start', 'observe', 'verify-start']);
+    assert.equal([...rows.values()][0].id, 'p1');
+    assert.equal([...rows.values()][0].confirmed, undefined);
+    releaseVerify();
+    assert.deepEqual(await pending, { state: 'AWAITING_OWNER', id: 'p1', published: false });
+    assert.deepEqual(events, ['claim', 'send', 'observe-start', 'observe', 'verify-start', 'verify', 'confirm']);
+  } finally {
+    releaseObserve();
+    releaseVerify();
+    await pending.catch(() => {});
+  }
   assert.deepEqual(await claimNativeDraft(args), { state: 'RECONCILIATION_REQUIRED' });
   assert.equal(events.filter(e => e === 'send').length, 1);
 });
