@@ -5,9 +5,11 @@ import { claimNativeDraft } from '../lib/buffer-draft-claim.mjs';
 
 const url = 'https://lazzdoadoqzrzlarerfx.supabase.co';
 const key = 'a'.repeat(64), identity = 'b'.repeat(64);
-function server() {
+function server({ overlapFirstTwoPosts = false } = {}) {
   const rows = new Map();
   const calls = [];
+  let arrivals = 0, release;
+  const bothArrived = new Promise(resolve => { release = resolve; });
   const fetchImpl = async (target, init) => {
     const q = target.searchParams;
     assert.equal(target.origin, url);
@@ -18,6 +20,17 @@ function server() {
     if (init.method === 'POST') {
       assert.equal(init.headers.Prefer, 'resolution=ignore-duplicates,return=representation');
       assert.equal(q.get('on_conflict'), 'claim_key');
+      if (overlapFirstTwoPosts && arrivals < 2) {
+        arrivals++;
+        assert.equal(rows.size, 0, 'both requests must arrive before either insert');
+        if (arrivals === 2) release();
+        let timer;
+        try {
+          await Promise.race([bothArrived, new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error('second claim did not overlap')), 1000);
+          })]);
+        } finally { clearTimeout(timer); }
+      }
       if (rows.has(body.claim_key)) return reply([]);
       const row = { ...body, observed_post_id: null, confirmed: false };
       rows.set(body.claim_key, row);
@@ -31,14 +44,16 @@ function server() {
     Object.assign(row, body);
     return reply([row]);
   };
-  return { rows, calls, adapter: () => createBufferDraftLedger({ url, serviceKey: 'test-only', fetchImpl }) };
+  return { rows, calls, arrivals: () => arrivals, adapter: () => createBufferDraftLedger({ url, serviceKey: 'test-only', fetchImpl }) };
 }
 
 test('separate adapters share one claim; receipt cannot be overwritten or confirmed under wrong identity', async () => {
-  const s = server();
+  const s = server({ overlapFirstTwoPosts: true });
   const a = s.adapter(), b = s.adapter();
   const outcomes = await Promise.all([a.claim({ key, identity }), b.claim({ key, identity })]);
+  assert.equal(s.arrivals(), 2);
   assert.equal(outcomes.filter(x => x.acquired).length, 1);
+  assert.equal(s.rows.size, 1);
   assert.deepEqual(await b.claim({ key, identity: 'c'.repeat(64) }), { identity, acquired: false });
   await a.observe({ key, identity, id: 'post_1' });
   await assert.rejects(b.observe({ key, identity, id: 'post_2' }), /checkpoint/);
