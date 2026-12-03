@@ -87,3 +87,16 @@ test('nonempty GraphQL errors array remains fail-closed without retry', async ()
   assert.deepEqual(await claimNativeDraft(args), { state: 'RECONCILIATION_REQUIRED' });
   assert.equal(events.filter(e => e === 'send').length, 1);
 });
+
+test('checkpoint failure exposes observed ID without verifying, confirming or resending', async () => {
+  const { args, events, rows } = fixture();
+  args.ledger.observe = async () => { throw new Error('database unavailable'); };
+  await assert.rejects(claimNativeDraft(args), error => {
+    assert.equal(error.code, 'DRAFT_CHECKPOINT_FAILED');
+    assert.equal(error.observedPostId, 'p1');
+    return true;
+  });
+  assert.equal([...rows.values()][0].confirmed, undefined);
+  assert.deepEqual(await claimNativeDraft(args), { state: 'RECONCILIATION_REQUIRED' });
+  assert.deepEqual(events, ['claim', 'send', 'claim']);
+});
