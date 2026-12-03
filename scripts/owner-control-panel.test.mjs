@@ -53,8 +53,14 @@ test("action feed is owner-only and reads server-side GitHub status", () => {
   assert.match(actionsRoute, /run\?\.event === workflow\.event/);
 });
 
-test("Blue button dispatch is explicit owner action and never publishes", () => {
-  assert.match(panel, /BLUE LIVE VERIFY/);
+test("the review queue comes first and the workflow check has a neutral control", () => {
+  assert.ok(dashboard.indexOf("Review and launch videos") < dashboard.indexOf("<ControlPanel activeCode="));
+  assert.match(panel, /className="diagnostic"[^>]*onClick=\{runBlueVerify\}/);
+  assert.match(panel, /Run owner workflow check/);
+  assert.doesNotMatch(panel, /className="blue"|blueGlow/);
+});
+
+test("workflow check dispatch is explicit owner action and never publishes", () => {
   assert.match(panel, /runBlueVerify/);
   assert.match(panel, /fetch\("\/api\/owner\/blue-live-verify"/);
   assert.match(panel, /method: "POST"/);

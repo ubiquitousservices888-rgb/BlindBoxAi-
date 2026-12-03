@@ -8,6 +8,7 @@ import { requirePublicVideoTitle, resolvePublicVideoTitle } from "../lib/public-
 import { dispatchApprovedReviewPublication, ReviewLaunchError } from "../lib/owner-review-launch.mjs";
 
 const dashboard = fs.readFileSync(new URL("../app/owner-dashboard/DashboardClient.jsx", import.meta.url), "utf8");
+const dashboardPage = fs.readFileSync(new URL("../app/owner-dashboard/page.jsx", import.meta.url), "utf8");
 const dashboardRoute = fs.readFileSync(new URL("../app/api/owner/dashboard/route.js", import.meta.url), "utf8");
 const uploadPage = fs.readFileSync(new URL("../app/media-upload/MediaUploadForm.jsx", import.meta.url), "utf8");
 const uploadRoute = fs.readFileSync(new URL("../app/api/media/review-upload/route.js", import.meta.url), "utf8");
@@ -59,8 +60,8 @@ test("phone upload uses owner-authenticated signed storage then enters research 
 });
 
 test("yellow upload remains review-only", () => {
-  assert.match(dashboard, /OPEN SAFE VIDEO UPLOADER/);
-  assert.match(dashboard, /href="\/media-upload"/);
+  assert.match(dashboardPage, /UPLOAD NEW REVIEW VIDEO/);
+  assert.match(dashboardPage, /href="\/media-upload"/);
   assert.doesNotMatch(dashboard, /@vercel\/blob|\/api\/media\/review-upload/);
   assert.match(uploadRoute, /media\\\/review/);
   assert.match(uploadRoute, /review_media_upload_completed/);
@@ -445,7 +446,7 @@ test("approval route tells the owner why publishing did not start and that nothi
 
 test("dashboard source: disabled Blue and Publish buttons are grey and render their reason beside the button", () => {
   assert.match(dashboard, /onClick=\{\(\) => approveReviewVideo\([^)]*\)\} disabled=\{blueDisabled\} style=\{\{[^}]*background: blueDisabled \? "#64748b" : "#2563eb"/);
-  assert.match(dashboard, /onClick=\{\(\) => publishApprovedVideo\(item\)\} disabled=\{publishDisabled\} style=\{\{[^}]*background: publishDisabled \? "#64748b" : "#2563eb"/);
+  assert.match(dashboard, /onClick=\{\(\) => publishApprovedVideo\(item\)\} disabled=\{publishDisabled\} style=\{\{[^}]*background: publishDisabled \? "#64748b" : "#334155"/);
   assert.match(dashboard, /\{blueBlockedReason \? <p role="note"[^>]*>\{blueBlockedReason\}<\/p> : null\}/);
   assert.match(dashboard, /\{publishBlockedReason \? <p role="note"[^>]*>\{publishBlockedReason\}<\/p> : null\}\s*<button type="button" onClick=\{\(\) => publishApprovedVideo/);
   assert.match(dashboard, /captionBlockedReason\(item\)/);

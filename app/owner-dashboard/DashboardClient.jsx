@@ -31,6 +31,7 @@ export default function DashboardClient() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [reviewMessage, setReviewMessage] = useState("");
+  const [reviewActionError, setReviewActionError] = useState("");
   const [reviewQueue, setReviewQueue] = useState([]);
   const [reviewQueueError, setReviewQueueError] = useState("");
   const [watchingReviewUrl, setWatchingReviewUrl] = useState("");
@@ -177,15 +178,15 @@ export default function DashboardClient() {
   async function approveReviewVideo(videoUrl, researchRunId, reviewedTitle) {
     if (!activeCode || !videoUrl || !researchRunId || approvingReviewUrl || busy) return;
     if (reviewPlayback.videoUrl !== videoUrl || reviewPlayback.status !== "watched") {
-      setError("Watch the playable video completely before approving.");
+      setReviewActionError("Watch the playable video completely before approving.");
       return;
     }
     if (!["made_for_kids", "not_made_for_kids"].includes(reviewAudience[researchRunId])) {
-      setError("Choose the YouTube audience for this exact video before approving.");
+      setReviewActionError("Choose the YouTube audience for this exact video before approving.");
       return;
     }
     setApprovingReviewUrl(videoUrl);
-    setError("");
+    setReviewActionError("");
     try {
       const response = await fetch("/api/owner/approve-review", {
         method: "POST",
@@ -200,7 +201,7 @@ export default function DashboardClient() {
       etagRef.current = "";
       await Promise.all([load(activeCode, false), loadReviewQueue(activeCode)]);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to approve this review video.");
+      setReviewActionError(cause instanceof Error ? cause.message : "Unable to approve this review video.");
     } finally {
       setApprovingReviewUrl("");
     }
@@ -211,11 +212,11 @@ export default function DashboardClient() {
   async function publishApprovedVideo(item) {
     if (!activeCode || !item?.mediaUrl || !item?.researchRunId || approvingReviewUrl || busy) return;
     if (!["made_for_kids", "not_made_for_kids"].includes(reviewAudience[item.researchRunId])) {
-      setError("Choose the YouTube audience for this exact video before publishing.");
+      setReviewActionError("Choose the YouTube audience for this exact video before publishing.");
       return;
     }
     setApprovingReviewUrl(item.mediaUrl);
-    setError("");
+    setReviewActionError("");
     setReviewMessage("");
     try {
       const response = await fetch("/api/owner/approve-review", {
@@ -231,7 +232,7 @@ export default function DashboardClient() {
       etagRef.current = "";
       await Promise.all([load(activeCode, false), loadReviewQueue(activeCode)]);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to publish this approved video.");
+      setReviewActionError(cause instanceof Error ? cause.message : "Unable to publish this approved video.");
     } finally {
       setApprovingReviewUrl("");
     }
@@ -244,7 +245,7 @@ export default function DashboardClient() {
     if (!confirmed) return;
 
     setDeletingReviewId(item.researchRunId);
-    setError("");
+    setReviewActionError("");
     try {
       const response = await fetch("/api/owner/review-queue", {
         method: "DELETE",
@@ -262,7 +263,7 @@ export default function DashboardClient() {
       setReviewMessage(`DELETED — "${label}" was removed from the review queue and review-media storage.`);
       await loadReviewQueue(activeCode);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to delete this review video.");
+      setReviewActionError(cause instanceof Error ? cause.message : "Unable to delete this review video.");
     } finally {
       setDeletingReviewId("");
     }
@@ -339,14 +340,11 @@ export default function DashboardClient() {
   };
 
   return <div style={{ display: "grid", gap: 24 }}>
-    <ControlPanel activeCode={activeCode} />
     <section style={{ border: "1px solid currentColor", borderRadius: 12, padding: 16 }}>
-      <h2 style={{ marginTop: 0 }}>Owner video control</h2>
-      <a href="/media-upload" style={{ display: "inline-block", padding: "15px 18px", border: 0, borderRadius: 10, background: "#facc15", color: "#111827", fontSize: 17, fontWeight: 800, textDecoration: "none" }}>
-        OPEN SAFE VIDEO UPLOADER
-      </a>
-      <p style={{ opacity: 0.75, marginBottom: 0 }}>Every Supabase review-queue video waiting for owner approval is loaded here. Watch the finished video, then press the blue button once. That approval launches YouTube + TikTok automatically while keeping the protected publishing checks.</p>
+      <h2 style={{ marginTop: 0 }}>Review and launch videos</h2>
+      <p>Watch the video and confirm its YouTube audience. When the checks pass, approve once for YouTube and TikTok.</p>
       {reviewMessage ? <p role="status" style={{ fontWeight: 700 }}>{reviewMessage}</p> : null}
+      {reviewActionError ? <p role="alert" style={{ color: "crimson", fontWeight: 700 }}>{reviewActionError}</p> : null}
       {reviewQueueError ? <p role="alert" style={{ color: "crimson" }}>{reviewQueueError}</p> : null}
 
       <div style={{ marginTop: 16, display: "grid", gap: 12 }}>
@@ -358,13 +356,14 @@ export default function DashboardClient() {
           const validAudience = ["made_for_kids", "not_made_for_kids"].includes(reviewAudience[item.researchRunId]);
           const captionReady = isCaptionReady(item);
           const blueDisabled = !playbackPassed || !validAudience || !captionReady || approved || Boolean(approvingReviewUrl) || Boolean(deletingReviewId) || busy;
-          const blueBlockedReason = approved || approvingReviewUrl === item.mediaUrl ? "" : approvingReviewUrl ? "Blue is off while another video is being approved." : deletingReviewId ? "Blue is off while a video is being deleted." : !captionReady ? `Blue is off: ${captionBlockedReason(item)}` : !playbackPassed ? "Blue is off until you watch this video to the end." : !validAudience ? "Blue is off until you pick the YouTube audience." : busy ? "Blue is off while the dashboard refreshes." : "";
+          const blueBlockedReason = approved || approvingReviewUrl === item.mediaUrl ? "" : approvingReviewUrl ? "Blue is off while another video is being approved." : deletingReviewId ? "Blue is off while a video is being deleted." : !captionReady ? `Blue is off: ${captionBlockedReason(item)}` : !playbackPassed ? (reviewPlayback.videoUrl === item.mediaUrl && reviewPlayback.status === "failed" ? reviewPlayback.message : "Watch this video to the end to continue.") : !validAudience ? "Confirm the YouTube audience to continue." : busy ? "Blue is off while the dashboard refreshes." : "";
           return (
             <article key={item.pathname} style={{ border: "1px solid currentColor", borderRadius: 12, padding: 12 }}>
               <strong>{item.title || item.message || "BlindBoxAI review video"}</strong>
               {item.researchRunId ? <div style={{ fontFamily: "monospace", fontSize: 12, marginTop: 4 }}>{item.researchRunId}</div> : null}
               <div style={{ opacity: 0.7, marginTop: 4 }}>{when(item.createdAt)}</div>
               <div style={{ opacity: 0.7, marginTop: 4 }}>{durationLabel(item.durationSeconds)}{item.sizeBytes > 0 ? ` · ${(item.sizeBytes / 1024 / 1024).toFixed(1)} MB` : ""}</div>
+              {blueBlockedReason ? <p role="note" style={{ margin: "8px 0 0", fontWeight: 700 }}>{blueBlockedReason}</p> : null}
               <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 10 }}>
                 <button type="button" onClick={() => openReviewVideo(item.mediaUrl)} style={{ padding: "11px 15px", border: 0, borderRadius: 9, background: "#facc15", color: "#111827", fontWeight: 800 }}>
                   {watching ? "CLOSE VIDEO" : "WATCH VIDEO"}
@@ -372,11 +371,7 @@ export default function DashboardClient() {
                 <button type="button" onClick={() => approveReviewVideo(item.mediaUrl, item.researchRunId, item.title)} disabled={blueDisabled} style={{ padding: "11px 15px", border: 0, borderRadius: 9, background: blueDisabled ? "#64748b" : "#2563eb", color: "white", fontWeight: 800, cursor: blueDisabled ? "not-allowed" : "pointer", opacity: blueDisabled && !approved ? 0.6 : 1 }}>
                   {approved ? "LAUNCH DISPATCHED" : approvingReviewUrl === item.mediaUrl ? "APPROVING + LAUNCHING…" : "BLUE APPROVE + LAUNCH"}
                 </button>
-                <button type="button" onClick={() => deleteReviewVideo(item)} disabled={Boolean(approvingReviewUrl) || Boolean(deletingReviewId) || busy} style={{ padding: "11px 15px", border: "1px solid #b91c1c", borderRadius: 9, background: deletingReviewId === item.researchRunId ? "#64748b" : "#b91c1c", color: "white", fontWeight: 800 }}>
-                  {deletingReviewId === item.researchRunId ? "DELETING…" : "DELETE"}
-                </button>
               </div>
-              {blueBlockedReason ? <p role="note" style={{ margin: "8px 0 0", fontWeight: 700 }}>{blueBlockedReason}</p> : null}
               <div style={{ marginTop: 10, display: "grid", gap: 6 }}>
                 <strong>YouTube audience (required for this exact video)</strong>
                 <label><input type="radio" name={"audience-" + item.researchRunId} checked={reviewAudience[item.researchRunId] === "not_made_for_kids"} onChange={() => setReviewAudience((previous) => ({ ...previous, [item.researchRunId]: "not_made_for_kids" }))} /> Not made for kids</label>
@@ -400,7 +395,13 @@ export default function DashboardClient() {
                   <p role="status" style={{ fontWeight: 700 }}>{reviewPlayback.videoUrl === item.mediaUrl ? (reviewPlayback.status === "watched" ? "Playback finished — owner may approve after reviewing the content." : reviewPlayback.message || "Playback: " + reviewPlayback.status) : "Open the video to verify playback."}</p>
                 </>
               ) : null}
-              <p style={{ marginBottom: 0, opacity: 0.75 }}>{approved ? "This exact video was approved and its publishing workflow dispatched; live links still require verification." : "The Blue button unlocks only after this video plays through, you select the correct YouTube audience, and the caption above was built with its tracked link, its disclosure and an affiliate page that matches the video. Content, product facts and affiliate-link verification must also pass the production evidence gate. Delete removes a rejected review file."}</p>
+              <details style={{ marginTop: 12 }}>
+                <summary>Manage upload</summary>
+                <p>Deleting permanently removes this video from review and storage.</p>
+                <button type="button" onClick={() => deleteReviewVideo(item)} disabled={Boolean(approvingReviewUrl) || Boolean(deletingReviewId) || busy} style={{ padding: "11px 15px", border: "1px solid #b91c1c", borderRadius: 9, background: "transparent", color: "inherit", fontWeight: 800 }}>
+                  {deletingReviewId === item.researchRunId ? "DELETING…" : "DELETE"}
+                </button>
+              </details>
             </article>
           );
         }) : <p>No videos are currently staged for review in the dashboard window.</p>}
@@ -408,7 +409,6 @@ export default function DashboardClient() {
 
       <div style={{ marginTop: 24, display: "grid", gap: 12 }}>
         <h3 style={{ marginBottom: 0 }}>Approved, not published yet ({approvedNotPublished.length})</h3>
-        <p style={{ margin: 0, opacity: 0.75 }}>You already approved these, but they are not live. Each one can publish only when its link lands on a page with matching affiliate links. Pick the YouTube audience, then press Publish now.</p>
         {approvedNotPublished.length ? approvedNotPublished.map((item) => {
           const captionReady = isCaptionReady(item);
           const validAudience = ["made_for_kids", "not_made_for_kids"].includes(reviewAudience[item.researchRunId]);
@@ -429,7 +429,7 @@ export default function DashboardClient() {
               </div>
               <CaptionPreview preview={item.captionPreview} />
               {publishBlockedReason ? <p role="note" style={{ margin: "8px 0 0", fontWeight: 700 }}>{publishBlockedReason}</p> : null}
-              <button type="button" onClick={() => publishApprovedVideo(item)} disabled={publishDisabled} style={{ marginTop: 10, padding: "11px 15px", border: 0, borderRadius: 9, background: publishDisabled ? "#64748b" : "#2563eb", color: "white", fontWeight: 800, cursor: publishDisabled ? "not-allowed" : "pointer", opacity: publishDisabled && !dispatched ? 0.6 : 1 }}>
+              <button type="button" onClick={() => publishApprovedVideo(item)} disabled={publishDisabled} style={{ marginTop: 10, padding: "11px 15px", border: 0, borderRadius: 9, background: publishDisabled ? "#64748b" : "#334155", color: "white", fontWeight: 800, cursor: publishDisabled ? "not-allowed" : "pointer", opacity: publishDisabled && !dispatched ? 0.6 : 1 }}>
                 {dispatched ? "PUBLISHING DISPATCHED" : publishing ? "PUBLISHING…" : "PUBLISH NOW"}
               </button>
             </article>
@@ -437,6 +437,8 @@ export default function DashboardClient() {
         }) : <p>No approved videos are waiting to publish.</p>}
       </div>
     </section>
+
+    <ControlPanel activeCode={activeCode} />
 
     <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
       <button onClick={() => Promise.all([load(activeCode, false), loadReviewQueue(activeCode)])} disabled={busy} style={{ padding: "10px 14px" }}>{busy ? "Refreshing…" : "Refresh now"}</button>
