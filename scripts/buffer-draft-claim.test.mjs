@@ -1,0 +1,75 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { claimNativeDraft } from '../lib/buffer-draft-claim.mjs';
+
+function fixture() {
+  const rows = new Map();
+  const events = [];
+  const ledger = {
+    async claim({ key, identity }) {
+      events.push('claim');
+      if (rows.has(key)) return { identity: rows.get(key).identity, acquired: false };
+      rows.set(key, { identity }); return { identity, acquired: true };
+    },
+    async observe({ key, id }) { events.push('observe'); rows.get(key).id = id; },
+    async confirm({ key }) { events.push('confirm'); rows.get(key).confirmed = true; },
+  };
+  const input = { channelId: 'yt', text: 'reviewed', saveToDraft: true, needsApproval: true,
+    mode: 'addToQueue', schedulingType: 'notification' };
+  const receipt = { data: { createPost: { post: { id: 'p1', channelId: 'yt', text: 'reviewed', status: 'needs_approval' } } } };
+  const args = { run: 'rv-0123456789abcdef', mediaSha: 'a'.repeat(64), destination: 'yt', input, ledger,
+    send: async () => { events.push('send'); return receipt; },
+    verify: async () => { events.push('verify'); return true; } };
+  return { args, events, rows, receipt };
+}
+
+test('persist claim and observed ID before verification and confirmation', async () => {
+  const { args, events } = fixture();
+  assert.deepEqual(await claimNativeDraft(args), { state: 'AWAITING_OWNER', id: 'p1', published: false });
+  assert.deepEqual(events, ['claim', 'send', 'observe', 'verify', 'confirm']);
+  assert.deepEqual(await claimNativeDraft(args), { state: 'RECONCILIATION_REQUIRED' });
+  assert.equal(events.filter(e => e === 'send').length, 1);
+});
+test('ambiguous receipt, failed readback and lost response cannot retry create', async () => {
+  for (const mode of ['status', 'readback', 'transport']) {
+    const { args, events, rows, receipt } = fixture();
+    if (mode === 'status') receipt.data.createPost.post.status = 'scheduled';
+    if (mode === 'readback') args.verify = async () => false;
+    if (mode === 'transport') args.send = async () => { events.push('send'); throw Error('lost'); };
+    await assert.rejects(claimNativeDraft(args));
+    assert.equal([...rows.values()][0].id, mode === 'transport' ? undefined : 'p1');
+    assert.deepEqual(await claimNativeDraft(args), { state: 'RECONCILIATION_REQUIRED' });
+    assert.equal(events.filter(e => e === 'send').length, 1);
+    assert.ok(!events.includes('confirm'));
+  }
+});
+test('cross-run duplicate and concurrent claim cannot create another draft', async () => {
+  const { args, events } = fixture();
+  const original = args.send;
+  let release;
+  const wait = new Promise(resolve => { release = resolve; });
+  args.send = async () => { await wait; return original(); };
+  const first = claimNativeDraft(args);
+  try {
+    assert.deepEqual(await claimNativeDraft(args), { state: 'RECONCILIATION_REQUIRED' });
+    await assert.rejects(claimNativeDraft({ ...args, run: 'rv-fedcba9876543210' }), /conflict/);
+  } finally { release(); }
+  await first;
+  assert.equal(events.filter(e => e === 'send').length, 1);
+});
+test('reject unsafe flags and missing durable interfaces before touching ledger', async () => {
+  const { args, events } = fixture();
+  for (const patch of [{ saveToDraft: false }, { needsApproval: false }, { mode: 'shareNow' }, { schedulingType: 'automatic' }, { channelId: 'wrong' }]) {
+    await assert.rejects(claimNativeDraft({ ...args, input: { ...args.input, ...patch } }));
+  }
+  await assert.rejects(claimNativeDraft({ ...args, ledger: new Map() }));
+  assert.deepEqual(events, []);
+});
+test('payload is snapshotted before claim awaits', async () => {
+  const { args } = fixture();
+  const original = args.ledger.claim;
+  args.ledger.claim = async data => { args.input.text = 'altered'; return original(data); };
+  const send = args.send;
+  args.send = async payload => { assert.equal(payload.text, 'reviewed'); return send(payload); };
+  assert.equal((await claimNativeDraft(args)).published, false);
+});
