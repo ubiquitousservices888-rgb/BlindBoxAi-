@@ -40,6 +40,9 @@ function server({ overlapFirstTwoPosts = false } = {}) {
     if (init.method === 'GET') return reply(row ? [row] : []);
     if (!row || q.get('identity') !== `eq.${row.identity}` || row.confirmed) return reply([]);
     if ('observed_post_id' in body && row.observed_post_id !== null && row.observed_post_id !== body.observed_post_id) return reply([]);
+    if ('observed_post_id' in body && [...rows.values()].some(other => other !== row && other.observed_post_id === body.observed_post_id)) {
+      return new Response('duplicate provider receipt', { status: 409 });
+    }
     if ('confirmed' in body && q.get('observed_post_id') !== `eq.${row.observed_post_id}`) return reply([]);
     Object.assign(row, body);
     return reply([row]);
@@ -63,6 +66,21 @@ test('separate adapters share one claim; receipt cannot be overwritten or confir
   assert.equal(s.rows.get(key).confirmed, true);
   await assert.rejects(b.observe({ key, identity, id: 'post_1' }), /checkpoint/);
   assert.equal((await s.adapter().claim({ key, identity })).acquired, false);
+});
+
+test('different claims cannot observe or confirm the same Buffer post ID', async () => {
+  const s = server();
+  const a = s.adapter(), b = s.adapter();
+  const otherKey = 'd'.repeat(64), otherIdentity = 'e'.repeat(64);
+  assert.equal((await a.claim({ key, identity })).acquired, true);
+  assert.equal((await b.claim({ key: otherKey, identity: otherIdentity })).acquired, true);
+  await a.observe({ key, identity, id: 'shared_post' });
+  await assert.rejects(b.observe({ key: otherKey, identity: otherIdentity, id: 'shared_post' }), /HTTP 409/);
+  await assert.rejects(b.confirm({ key: otherKey, identity: otherIdentity, id: 'shared_post' }), /confirmation/);
+  await a.confirm({ key, identity, id: 'shared_post' });
+  assert.equal(s.rows.get(key).confirmed, true);
+  assert.equal(s.rows.get(otherKey).observed_post_id, null);
+  assert.equal(s.rows.get(otherKey).confirmed, false);
 });
 
 test('lost Buffer response leaves persistent claim across adapter replacement', async () => {

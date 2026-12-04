@@ -9,6 +9,7 @@ const channels = ['youtube', 'tiktok'];
 const run = 'rv-0123456789abcdef';
 const sha = 'a'.repeat(64);
 const media = `https://media.example/media/review/sha256-${sha}.mp4`;
+const alternateMedia = `https://media.example/media/review/copy/sha256-${sha}.mp4`;
 const landing = 'https://www.blindboxai.com/guides/mew-ex-152-vs-158';
 const disclosure = 'Affiliate disclosure: I may earn a commission.';
 const fixture = (channel) => ({
@@ -28,7 +29,8 @@ function draftInput(item, target, permission) {
   assert.equal(target.id, item.channelId);
   assert.match(item.run, /^rv-[a-f0-9]{16}$/);
   assert.match(item.sha, /^[a-f0-9]{64}$/);
-  assert.equal(item.media, `https://media.example/media/review/sha256-${item.sha}.mp4`);
+  assert.equal(item.sha, sha);
+  assert.ok([media, alternateMedia].includes(item.media), 'untrusted fixture media URL');
   assert.equal(item.rightsVerified, true);
   assert.equal(item.inVideoDisclosure, true);
   assert.equal(typeof item.ai, 'boolean');
@@ -167,6 +169,10 @@ test('same content hash on different URL or run cannot create another draft for 
   const nextRun = 'rv-fedcba9876543210';
   const next = { ...item, run: nextRun, cta: item.cta.replace(run, nextRun), caption: item.caption.replace(run, nextRun) };
   await assert.rejects(handoff(next, target('youtube'), 'requires_approval', ledger, send), /identity conflict/i);
+  const alternate = { ...item, media: alternateMedia };
+  assert.notEqual(alternate.media, item.media);
+  assert.equal(draftInput(alternate, target('youtube'), 'requires_approval').assets[0].video.url, alternateMedia);
+  await assert.rejects(handoff(alternate, target('youtube'), 'requires_approval', ledger, send), /identity conflict/i);
   await assert.rejects(handoff({ ...item, media: 'https://other.example/file.mp4' }, target('youtube'), 'requires_approval', ledger, send));
   assert.equal(calls, 1);
 });
@@ -187,7 +193,7 @@ test('ambiguous receipt retains observed ID for reconciliation but never approve
   assert.equal(calls, 1);
 });
 
-test('concurrent same-media claims cannot create two drafts while first request is outstanding', async () => {
+test('single-process Map mock: overlapping same-media handoffs cannot send twice', async () => {
   const ledger = new Map(); let calls = 0; let release;
   const pending = new Promise(resolve => { release = resolve; });
   const item = fixture('youtube');
