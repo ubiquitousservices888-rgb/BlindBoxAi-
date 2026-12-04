@@ -14,6 +14,11 @@ function server({ overlapFirstTwoPosts = false } = {}) {
   const fetchImpl = async (target, init) => {
     const q = target.searchParams;
     assert.equal(target.origin, url);
+    assert.equal(target.pathname, '/rest/v1/buffer_native_draft_claims');
+    const headers = new Headers(init.headers);
+    assert.equal(headers.get('apikey'), 'test-only');
+    assert.equal(headers.get('authorization'), 'Bearer test-only');
+    assert.equal(headers.get('content-type'), 'application/json');
     assert.equal(init.redirect, 'error');
     calls.push(init.method);
     const body = init.body && JSON.parse(init.body);
@@ -48,7 +53,7 @@ function server({ overlapFirstTwoPosts = false } = {}) {
     Object.assign(row, body);
     return reply([row]);
   };
-  return { rows, calls, arrivals: () => arrivals, adapter: () => createBufferDraftLedger({ url, serviceKey: 'test-only', fetchImpl }) };
+  return { rows, calls, fetchImpl, arrivals: () => arrivals, adapter: () => createBufferDraftLedger({ url, serviceKey: 'test-only', fetchImpl }) };
 }
 
 test('separate adapters share one claim; receipt cannot be overwritten or confirmed under wrong identity', async () => {
@@ -97,6 +102,31 @@ test('lost Buffer response leaves persistent claim across adapter replacement', 
   await assert.rejects(claimNativeDraft({ ...args, ledger: s.adapter() }), /lost/);
   assert.deepEqual(await claimNativeDraft({ ...args, ledger: s.adapter() }), { state: 'RECONCILIATION_REQUIRED' });
   assert.equal(sends, 1);
+});
+
+test('mock ledger rejects wrong endpoint and missing or incorrect authentication before mutation', async () => {
+  const s = server();
+  const endpoint = '/rest/v1/buffer_native_draft_claims';
+  const validHeaders = { apikey: 'test-only', Authorization: 'Bearer test-only', 'Content-Type': 'application/json' };
+  const cases = [
+    ['/', validHeaders],
+    ['/rest/v1/other', validHeaders],
+    [endpoint, { Authorization: validHeaders.Authorization, 'Content-Type': 'application/json' }],
+    [endpoint, { ...validHeaders, apikey: 'wrong' }],
+    [endpoint, { apikey: validHeaders.apikey, 'Content-Type': 'application/json' }],
+    [endpoint, { ...validHeaders, Authorization: 'Bearer wrong' }],
+  ];
+  for (const [path, headers] of cases) {
+    const target = new URL(path, url);
+    target.searchParams.set('on_conflict', 'claim_key');
+    await assert.rejects(s.fetchImpl(target, {
+      method: 'POST', redirect: 'error',
+      headers: { ...headers, Prefer: 'resolution=ignore-duplicates,return=representation' },
+      body: JSON.stringify({ claim_key: key, identity }),
+    }), { code: 'ERR_ASSERTION' });
+  }
+  assert.equal(s.rows.size, 0);
+  assert.deepEqual(s.calls, []);
 });
 
 test('reject wrong project, unsafe IDs and malformed server responses', async () => {

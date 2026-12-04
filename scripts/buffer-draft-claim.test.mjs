@@ -98,17 +98,37 @@ test('ambiguous receipt, failed readback and lost response cannot retry create',
   }
 });
 test('cross-run duplicate and concurrent claim cannot create another draft', async () => {
-  const { args, events } = fixture();
-  const original = args.send;
-  let release;
-  const wait = new Promise(resolve => { release = resolve; });
-  args.send = async () => { await wait; return original(); };
-  const first = claimNativeDraft(args);
-  try {
-    assert.deepEqual(await claimNativeDraft(args), { state: 'RECONCILIATION_REQUIRED' });
-    await assert.rejects(claimNativeDraft({ ...args, run: 'rv-fedcba9876543210' }), /conflict/);
-  } finally { release(); }
-  await first;
+  const { args, events, rows } = fixture();
+  const originalClaim = args.ledger.claim;
+  const outcomes = [];
+  let arrivals = 0, release;
+  const bothArrived = new Promise(resolve => { release = resolve; });
+  args.ledger.claim = async data => {
+    if (arrivals < 2) {
+      arrivals++;
+      assert.equal(rows.size, 0, 'both claims must arrive before either insert');
+      if (arrivals === 2) release();
+      let timer;
+      try {
+        await Promise.race([bothArrived, new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('second claim did not overlap')), 2000);
+        })]);
+      } finally { clearTimeout(timer); }
+    }
+    const result = await originalClaim(data);
+    outcomes.push(result);
+    return result;
+  };
+  const results = await Promise.all([claimNativeDraft(args), claimNativeDraft(args)]);
+  assert.equal(arrivals, 2);
+  assert.equal(outcomes.filter(x => x.acquired === true).length, 1);
+  assert.equal(outcomes.filter(x => x.acquired === false).length, 1);
+  assert.deepEqual(results.map(x => x.state).sort(), ['AWAITING_OWNER', 'RECONCILIATION_REQUIRED']);
+  assert.deepEqual(results.find(x => x.state === 'AWAITING_OWNER'), { state: 'AWAITING_OWNER', id: 'p1', published: false });
+  assert.equal(rows.size, 1);
+  assert.equal([...rows.values()][0].confirmed, true);
+  assert.equal(events.filter(e => e === 'confirm').length, 1);
+  await assert.rejects(claimNativeDraft({ ...args, run: 'rv-fedcba9876543210' }), /conflict/);
   assert.equal(events.filter(e => e === 'send').length, 1);
 });
 test('reject unsafe flags and missing durable interfaces before touching ledger', async () => {
