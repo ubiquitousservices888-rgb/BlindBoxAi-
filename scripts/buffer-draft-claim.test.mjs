@@ -133,7 +133,7 @@ test('cross-run duplicate and concurrent claim cannot create another draft', asy
 });
 test('reject unsafe flags and missing durable interfaces before touching ledger', async () => {
   const { args, events } = fixture();
-  for (const patch of [{ saveToDraft: false }, { needsApproval: false }, { mode: 'shareNow' }, { schedulingType: 'automatic' }, { channelId: 'wrong' }]) {
+  for (const patch of [{ saveToDraft: false }, { needsApproval: 'false' }, { mode: 'shareNow' }, { schedulingType: 'automatic' }, { channelId: 'wrong' }, { dueAt: '2026-12-05T12:00:00Z' }, { draftId: 'existing-post' }]) {
     await assert.rejects(claimNativeDraft({ ...args, input: { ...args.input, ...patch } }));
   }
   await assert.rejects(claimNativeDraft({ ...args, ledger: new Map() }));
@@ -235,4 +235,47 @@ test('canonical public-title projection preserves the original reviewed identity
   edited.metadata.youtube.title = 'Approved title';
   await assert.rejects(claimNativeDraft({ ...args, reviewedInput: edited }), /identity conflict/);
   assert.equal(events.filter(e => e === 'send').length, 1);
+});
+
+test('owner-only Buffer manual draft requires no collaborator approval and never schedules', async () => {
+  const { args, receipt, events, rows } = fixture();
+  args.input.needsApproval = false;
+  args.reviewedInput.needsApproval = false;
+  receipt.data.createPost.post.status = 'draft';
+  let verifiedStatus;
+  const originalVerify = args.verify;
+  args.verify = async data => {
+    verifiedStatus = data.expectedStatus;
+    return originalVerify(data);
+  };
+  const result = await claimNativeDraft(args);
+  assert.deepEqual(result, { state: 'AWAITING_OWNER', id: 'p1', published: false });
+  assert.equal(verifiedStatus, 'draft');
+  assert.equal(rows.size, 1);
+  assert.equal([...rows.values()][0].confirmed, true);
+  assert.deepEqual(events, ['claim', 'send', 'observe', 'verify', 'confirm']);
+  assert.deepEqual(await claimNativeDraft(args), { state: 'RECONCILIATION_REQUIRED' });
+  assert.equal(events.filter(x => x === 'send').length, 1);
+});
+
+test('manual-owner draft rejects all non-draft provider states and quarantines duplicates', async () => {
+  for (const status of ['needs_approval', 'buffer', 'scheduled', 'sent', 'pending']) {
+    const { args, receipt, events, rows } = fixture();
+    args.input.needsApproval = false;
+    args.reviewedInput.needsApproval = false;
+    receipt.data.createPost.post.status = status;
+    await assert.rejects(claimNativeDraft(args), /Ambiguous draft receipt/);
+    assert.equal([...rows.values()][0].id, 'p1');
+    assert.equal([...rows.values()][0].confirmed, undefined);
+    assert.deepEqual(await claimNativeDraft(args), { state: 'RECONCILIATION_REQUIRED' });
+    assert.equal(events.filter(x => x === 'send').length, 1);
+    assert.ok(!events.includes('confirm'));
+  }
+});
+
+test('manual-owner draft cannot silently flip reviewed approval mode or bypass immutable identity', async () => {
+  const { args, events } = fixture();
+  args.input.needsApproval = false;
+  await assert.rejects(claimNativeDraft(args), /immutable reviewed input/);
+  assert.deepEqual(events, []);
 });
