@@ -25,7 +25,7 @@ const fixture = (channel) => ({
 // Model the draft-only request boundary. Inputs here are disposable fixtures;
 // production must derive equivalent fields from the trusted existing queue.
 function draftInput(item, target, permission) {
-  assert.equal(permission, 'requires_approval');
+  assert.ok(['requires_approval', 'owner_manual_draft'].includes(permission), 'explicit native Buffer review mode required');
   assert.ok(channels.includes(item.channel));
   assert.equal(target.service, item.channel);
   assert.equal(target.id, item.channelId);
@@ -43,7 +43,7 @@ function draftInput(item, target, permission) {
   return {
     channelId: target.id, text: item.caption,
     schedulingType: 'notification', mode: 'addToQueue',
-    saveToDraft: true, needsApproval: true,
+    saveToDraft: true, needsApproval: permission === 'requires_approval',
     assets: [{ video: { url: item.media } }],
     metadata: item.channel === 'youtube'
       ? { youtube: { title: item.title, categoryId: '27', madeForKids: item.audience === 'made_for_kids', isAiGenerated: item.ai } }
@@ -80,9 +80,9 @@ async function handoff(item, target, permission, rows, send, readback = async ()
       return new Response(sourceBytes, { headers: { 'content-type': 'video/mp4' } });
     },
     send: payload => send({ query: mutation, variables: { input: payload } }),
-    verify: async ({ id, input: expected }) => {
+    verify: async ({ id, input: expected, expectedStatus }) => {
       const stored = await readback(id);
-      return stored?.id === id && ['draft', 'needs_approval'].includes(stored.status) &&
+      return stored?.id === id && stored.status === expectedStatus &&
         stored.channelId === expected.channelId && stored.text === expected.text &&
         isDeepStrictEqual(stored.assets, expected.assets) && isDeepStrictEqual(stored.metadata, expected.metadata);
     },
@@ -90,7 +90,7 @@ async function handoff(item, target, permission, rows, send, readback = async ()
 }
 
 const target = (channel) => ({ id: `test-${channel}`, service: channel });
-const validReceipt = (input) => ({ data: { createPost: { post: { id: `draft-${input.channelId}`, status: 'needs_approval', text: input.text, channelId: input.channelId } } } });
+const validReceipt = (input) => ({ data: { createPost: { post: { id: `draft-${input.channelId}`, status: input.needsApproval ? 'needs_approval' : 'draft', text: input.text, channelId: input.channelId } } } });
 
 test('two channel draft-only handoffs via disposable loopback HTTP preserve campaign and AI settings', async () => {
   const received = [];
@@ -239,6 +239,53 @@ test('wrong media or metadata in readback cannot confirm or retry', async () => 
     await assert.rejects(handoff(item, target('youtube'), 'requires_approval', ledger, send, readback), /readback/i);
     assert.equal(reads, 1);
     assert.deepEqual(await handoff(item, target('youtube'), 'requires_approval', ledger, send, readback), { state: 'RECONCILIATION_REQUIRED' });
+    assert.equal(calls, 1);
+  }
+});
+
+test('single-member owner handoff creates only native manual drafts and requires explicit Buffer release', async () => {
+  const ledger = new Map();
+  const sends = [];
+  const stored = new Map();
+  const send = async ({ variables: { input } }) => {
+    assert.equal(input.saveToDraft, true);
+    assert.equal(input.needsApproval, false);
+    assert.equal(input.mode, 'addToQueue');
+    assert.equal(input.schedulingType, 'notification');
+    assert.equal(input.dueAt, undefined);
+    sends.push(structuredClone(input));
+    const response = validReceipt(input);
+    const post = response.data.createPost.post;
+    assert.equal(post.status, 'draft');
+    stored.set(post.id, { ...structuredClone(input), ...post });
+    return response;
+  };
+  for (const channel of channels) {
+    const item = fixture(channel);
+    const response = await handoff(item, target(channel), 'owner_manual_draft', ledger, send, async id => stored.get(id));
+    assert.deepEqual(response, { state: 'AWAITING_OWNER', id: `draft-test-${channel}`, published: false });
+    assert.deepEqual(await handoff(item, target(channel), 'owner_manual_draft', ledger, send, async id => stored.get(id)), {
+      state: 'RECONCILIATION_REQUIRED',
+    });
+  }
+  assert.equal(sends.length, 2);
+  assert.equal([...ledger.values()].filter(x => x.confirmed).length, 2);
+  assert.ok([...stored.values()].every(x => x.status === 'draft'));
+  assert.ok([...stored.values()].every(x => x.saveToDraft === true && x.needsApproval === false));
+});
+
+test('owner manual draft cannot become queued, sent or approval-pending before explicit owner release', async () => {
+  const item = fixture('youtube');
+  for (const status of ['buffer', 'scheduled', 'sent', 'needs_approval']) {
+    const ledger = new Map();
+    let calls = 0;
+    const send = async ({ variables: { input } }) => {
+      calls++;
+      return { data: { createPost: { post: { ...validReceipt(input).data.createPost.post, status } } } };
+    };
+    await assert.rejects(handoff(item, target('youtube'), 'owner_manual_draft', ledger, send), /Ambiguous draft receipt/);
+    assert.equal([...ledger.values()][0].confirmed, false);
+    assert.deepEqual(await handoff(item, target('youtube'), 'owner_manual_draft', ledger, send), { state: 'RECONCILIATION_REQUIRED' });
     assert.equal(calls, 1);
   }
 });
