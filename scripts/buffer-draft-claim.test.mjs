@@ -243,10 +243,13 @@ test('owner-only Buffer manual draft requires no collaborator approval and never
   args.reviewedInput.needsApproval = false;
   receipt.data.createPost.post.status = 'draft';
   let verifiedStatus;
-  const originalVerify = args.verify;
-  args.verify = async data => {
-    verifiedStatus = data.expectedStatus;
-    return originalVerify(data);
+  const immutableManualPayload = structuredClone(args.input);
+  args.verify = async ({ id, input: actual, expectedStatus }) => {
+    verifiedStatus = expectedStatus;
+    assert.equal(id, 'p1');
+    assert.deepEqual(actual, immutableManualPayload);
+    events.push('verify');
+    return true;
   };
   const result = await claimNativeDraft(args);
   assert.deepEqual(result, { state: 'AWAITING_OWNER', id: 'p1', published: false });
