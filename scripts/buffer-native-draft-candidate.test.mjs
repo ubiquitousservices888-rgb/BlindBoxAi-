@@ -1,17 +1,19 @@
 // Disposable baseline only: no production client, credential, or publishing route.
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
+import { createHash } from 'node:crypto';
+import { DISCLOSURE as disclosure } from '../lib/daily-product-pipeline.mjs';
 import { claimNativeDraft } from '../lib/buffer-draft-claim.mjs';
 import { createServer } from 'node:http';
 import test from 'node:test';
 
 const channels = ['youtube', 'tiktok'];
 const run = 'rv-0123456789abcdef';
-const sha = 'a'.repeat(64);
-const media = `https://media.example/media/review/sha256-${sha}.mp4`;
-const alternateMedia = `https://media.example/media/review/copy/sha256-${sha}.mp4`;
+const sourceBytes = Buffer.from('disposable candidate video bytes');
+const sha = createHash('sha256').update(sourceBytes).digest('hex');
+const media = `https://fixture.public.blob.vercel-storage.com/media/review/sha256-${sha}.mp4`;
+const alternateMedia = `https://fixture.public.blob.vercel-storage.com/media/review/copy/sha256-${sha}.mp4`;
 const landing = 'https://www.blindboxai.com/guides/mew-ex-152-vs-158';
-const disclosure = 'Affiliate disclosure: I may earn a commission.';
 const fixture = (channel) => ({
   channel, channelId: `test-${channel}`, run, sha, media,
   title: 'Mew ex collector research', audience: 'not_made_for_kids',
@@ -72,7 +74,11 @@ async function handoff(item, target, permission, rows, send, readback = async ()
       row.confirmed = true;
     },
   };
-  return claimNativeDraft({ run: item.run, mediaSha: item.sha, destination: target.id, input, ledger,
+  return claimNativeDraft({ run: item.run, mediaSha: item.sha, destination: target.id, input, reviewedInput: structuredClone(input), ledger,
+    fetchMedia: async url => {
+      assert.ok([media, alternateMedia].includes(url), 'untrusted fixture media URL');
+      return new Response(sourceBytes, { headers: { 'content-type': 'video/mp4' } });
+    },
     send: payload => send({ query: mutation, variables: { input: payload } }),
     verify: async ({ id, input: expected }) => {
       const stored = await readback(id);
@@ -128,6 +134,7 @@ test('two channel draft-only handoffs via disposable loopback HTTP preserve camp
       assert.equal(input.schedulingType, 'notification');
       assert.equal(input.metadata[channels[i]].isAiGenerated, true);
       assert.ok(input.text.includes(`campaign=bb-${run}&source=${channels[i]}`));
+      assert.ok(input.text.includes(disclosure));
     }
   } finally { await new Promise(resolve => server.close(resolve)); }
 });

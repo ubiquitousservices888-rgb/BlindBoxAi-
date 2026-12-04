@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { claimNativeDraft } from '../lib/buffer-draft-claim.mjs';
 
 function fixture() {
@@ -14,20 +15,32 @@ function fixture() {
     async observe({ key, id }) { events.push('observe'); rows.get(key).id = id; },
     async confirm({ key }) { events.push('confirm'); rows.get(key).confirmed = true; },
   };
+  const sourceBytes = Buffer.from('disposable reviewed video bytes');
+  const mediaSha = createHash('sha256').update(sourceBytes).digest('hex');
+  const mediaUrl = `https://fixture.public.blob.vercel-storage.com/media/review/sha256-${mediaSha}.mp4`;
+  const mediaRequests = [];
   const input = { channelId: 'yt', text: 'reviewed', saveToDraft: true, needsApproval: true,
     mode: 'addToQueue', schedulingType: 'notification',
-    assets: [{ video: { url: 'https://media.example/approved.mp4' } }],
+    assets: [{ video: { url: mediaUrl } }],
     metadata: { youtube: { title: 'Approved title', madeForKids: false, isAiGenerated: true } } };
   const expectedInput = structuredClone(input);
   const receipt = { data: { createPost: { post: { id: 'p1', channelId: 'yt', text: 'reviewed', status: 'needs_approval' } } } };
-  const args = { run: 'rv-0123456789abcdef', mediaSha: 'a'.repeat(64), destination: 'yt', input, ledger,
+  const args = { run: 'rv-0123456789abcdef', mediaSha, destination: 'yt', input, reviewedInput: structuredClone(input), ledger,
+    fetchMedia: async (url, options) => {
+      assert.equal(url, mediaUrl);
+      assert.equal(options.redirect, 'error');
+      assert.equal(options.credentials, 'omit');
+      assert.equal(options.cache, 'no-store');
+      mediaRequests.push(url);
+      return new Response(sourceBytes, { headers: { 'content-type': 'video/mp4' } });
+    },
     send: async () => { events.push('send'); return receipt; },
     verify: async ({ id, input: actual }) => {
       assert.equal(id, 'p1');
       assert.deepEqual(actual, expectedInput);
       events.push('verify'); return true;
     } };
-  return { args, events, rows, receipt };
+  return { args, events, rows, receipt, mediaRequests, sourceBytes };
 }
 
 test('persist claim and observed ID before verification and confirmation', async () => {
@@ -140,4 +153,66 @@ test('checkpoint failure exposes observed ID without verifying, confirming or re
   assert.equal([...rows.values()][0].confirmed, undefined);
   assert.deepEqual(await claimNativeDraft(args), { state: 'RECONCILIATION_REQUIRED' });
   assert.deepEqual(events, ['claim', 'send', 'claim']);
+});
+
+test('unreviewed asset substitution, extra assets and unrelated bytes fail before a claim or send', async () => {
+  const { args, events, rows } = fixture();
+  const wrong = structuredClone(args.input);
+  wrong.assets[0].video.url = 'https://fixture.public.blob.vercel-storage.com/media/review/other.mp4';
+  await assert.rejects(claimNativeDraft({ ...args, input: wrong }), /immutable reviewed input/);
+  const extra = structuredClone(args.input);
+  extra.assets.push({ video: { url: extra.assets[0].video.url } });
+  await assert.rejects(claimNativeDraft({ ...args, input: extra, reviewedInput: extra }), /exactly one reviewed video asset/);
+  const wrongBytes = async () => new Response('unrelated bytes', { headers: { 'content-type': 'video/mp4' } });
+  await assert.rejects(claimNativeDraft({ ...args, fetchMedia: wrongBytes }), /SHA-256 mismatch/);
+  await assert.rejects(claimNativeDraft({ ...args, reviewedInput: undefined }), /reviewed input/);
+  const unapproved = structuredClone(args.input);
+  unapproved.assets[0].video.url = 'https://other.example/forged.mp4';
+  await assert.rejects(claimNativeDraft({ ...args, input: unapproved, reviewedInput: unapproved,
+    fetchMedia: async () => { assert.fail('unapproved host must not be fetched'); } }), /approved BlindBoxAI media host/);
+  assert.deepEqual(events, []);
+  assert.equal(rows.size, 0);
+});
+
+test('source is hashed before send and rechecked after readback; changed bytes quarantine the receipt', async () => {
+  const { args, events, rows, mediaRequests } = fixture();
+  const originalFetch = args.fetchMedia;
+  let calls = 0;
+  args.fetchMedia = async (...params) => {
+    calls++;
+    if (calls === 2) {
+      assert.ok(events.includes('verify'));
+      assert.ok(!events.includes('confirm'));
+      return new Response('changed bytes', { headers: { 'content-type': 'video/mp4' } });
+    }
+    return originalFetch(...params);
+  };
+  await assert.rejects(claimNativeDraft(args), /SHA-256 mismatch/);
+  assert.equal(calls, 2);
+  assert.equal([...rows.values()][0].id, 'p1');
+  assert.equal([...rows.values()][0].confirmed, undefined);
+  assert.deepEqual(await claimNativeDraft(args), { state: 'RECONCILIATION_REQUIRED' });
+  assert.equal(events.filter(e => e === 'send').length, 1);
+  assert.equal(mediaRequests.length, 2);
+});
+
+test('canonical public-title projection preserves the original reviewed identity and rejects arbitrary edits', async () => {
+  const { args, events, rows } = fixture();
+  args.reviewedInput.metadata.youtube.title = '  Approved   title  ';
+  const reviewed = structuredClone(args.reviewedInput);
+  const canonicalHash = value => createHash('sha256').update(JSON.stringify(value, (_, item) =>
+    item && typeof item === 'object' && !Array.isArray(item)
+      ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item)).digest('hex');
+  const expectedIdentity = canonicalHash([args.run, args.mediaSha, args.destination, 'other_collectible', reviewed]);
+  assert.notEqual(expectedIdentity, canonicalHash([args.run, args.mediaSha, args.destination, 'other_collectible', args.input]));
+  const invalid = structuredClone(args.input);
+  invalid.metadata.youtube.title = 'Unreviewed replacement';
+  await assert.rejects(claimNativeDraft({ ...args, input: invalid }), /immutable reviewed input/);
+  assert.deepEqual(events, []);
+  assert.equal((await claimNativeDraft(args)).state, 'AWAITING_OWNER');
+  assert.equal([...rows.values()][0].identity, expectedIdentity);
+  const edited = structuredClone(reviewed);
+  edited.metadata.youtube.title = 'Approved title';
+  await assert.rejects(claimNativeDraft({ ...args, reviewedInput: edited }), /identity conflict/);
+  assert.equal(events.filter(e => e === 'send').length, 1);
 });

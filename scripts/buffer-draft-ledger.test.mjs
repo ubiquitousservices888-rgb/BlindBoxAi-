@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createBufferDraftLedger } from '../lib/buffer-draft-ledger.mjs';
 import { claimNativeDraft } from '../lib/buffer-draft-claim.mjs';
 
@@ -85,8 +86,13 @@ test('different claims cannot observe or confirm the same Buffer post ID', async
 
 test('lost Buffer response leaves persistent claim across adapter replacement', async () => {
   const s = server(); let sends = 0;
-  const args = { run: 'rv-0123456789abcdef', mediaSha: key, destination: 'yt',
-    input: { channelId: 'yt', text: 'reviewed', saveToDraft: true, needsApproval: true, mode: 'addToQueue', schedulingType: 'notification' },
+  const sourceBytes = Buffer.from('disposable ledger video bytes');
+  const mediaSha = createHash('sha256').update(sourceBytes).digest('hex');
+  const mediaUrl = `https://fixture.public.blob.vercel-storage.com/media/review/sha256-${mediaSha}.mp4`;
+  const input = { channelId: 'yt', text: 'reviewed', saveToDraft: true, needsApproval: true, mode: 'addToQueue', schedulingType: 'notification',
+    assets: [{ video: { url: mediaUrl } }] };
+  const args = { run: 'rv-0123456789abcdef', mediaSha, destination: 'yt', input, reviewedInput: structuredClone(input),
+    fetchMedia: async (url) => { assert.equal(url, mediaUrl); return new Response(sourceBytes, { headers: { 'content-type': 'video/mp4' } }); },
     send: async () => { sends++; throw new Error('lost'); }, verify: async () => true };
   await assert.rejects(claimNativeDraft({ ...args, ledger: s.adapter() }), /lost/);
   assert.deepEqual(await claimNativeDraft({ ...args, ledger: s.adapter() }), { state: 'RECONCILIATION_REQUIRED' });
