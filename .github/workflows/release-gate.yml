@@ -35,6 +35,9 @@ jobs:
         run: npm ci
       - name: Run repository, environment-name, and credential preflight
         run: npm run predeploy
+      - name: Generate native ledger migration filename in isolated CLI workspace
+        if: ${{ github.event_name == 'pull_request' && github.head_ref == 'test/buffer-native-draft-baseline-20261201' && github.event.pull_request.head.repo.full_name == github.repository }}
+        run: bash scripts/prepare-native-ledger-migration.sh
 
   test:
     name: Test
