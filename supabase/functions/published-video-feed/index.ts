@@ -98,7 +98,7 @@ async function handlePublish(req: Request) {
 
   const { data: queueRow, error: queueError } = await db
     .from("review_video_queue")
-    .select("research_run_id,title,vertical,video_url,status,approved_at,published_channels,buffer_post_ids,public_urls,published_at")
+    .select("research_run_id,title,canonical_public_title,approval_snapshot,vertical,video_url,status,approved_at,published_channels,buffer_post_ids,public_urls,published_at")
     .eq("research_run_id", researchRunId)
     .maybeSingle();
   if (queueError) return json({ error: "Review queue lookup failed" }, 500);
@@ -122,7 +122,7 @@ async function handlePublish(req: Request) {
 
   const canonical = {
     research_run_id: researchRunId,
-    title: clean(queueRow.title, 120),
+    title: clean(queueRow.canonical_public_title || queueRow.approval_snapshot?.canonical_public_title || queueRow.title, 120),
     vertical: clean(queueRow.vertical, 80) || "other_collectible",
     video_url: requestedVideoUrl,
     channels: canonicalChannels,

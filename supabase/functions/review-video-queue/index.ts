@@ -130,30 +130,124 @@ async function githubAuthorized(req: Request) {
     return true;
   } catch { return false; }
 }
+const SHA256_RE = /^[a-f0-9]{64}$/;
+
 async function stage(req: Request, body: any) {
   if (!await stagingAuthorized(req)) return json({ error: "Unauthorized" }, 401);
   const videoUrl = safeHttps(body?.videoUrl); const title = clean(body?.title, 120);
+  const canonicalPublicTitle = clean(body?.canonicalPublicTitle || title, 120) || title;
+  const selectedProduct = body?.selectedProduct ? clean(body.selectedProduct, 40) : null;
+  if (selectedProduct && !["fake_check", "sports_card_bundle"].includes(selectedProduct)) {
+    return json({ error: "Invalid or ambiguous product selection" }, 400);
+  }
   const sizeBytes = Number(body?.sizeBytes || 0), durationSeconds = Number(body?.durationSeconds || 0), width = Number(body?.width || 0), height = Number(body?.height || 0);
   if (!videoUrl || !title || !Number.isFinite(sizeBytes) || sizeBytes <= 0 || sizeBytes > 104857600 || ![durationSeconds,width,height].every((v) => Number.isFinite(v) && v > 0)) return json({ error: "Invalid review metadata" }, 400);
+  const rawSuppliedSha = clean(body?.mediaSha256, 64).toLowerCase();
+  if (rawSuppliedSha && !/^[a-f0-9]{64}$/.test(rawSuppliedSha)) return json({ error: "Invalid mediaSha256" }, 400);
+  const shaMatch = videoUrl.match(/\/media\/review\/sha256-([a-f0-9]{64})\.mp4$/);
+  const fromUrlSha = shaMatch ? shaMatch[1] : "";
+  if (rawSuppliedSha && fromUrlSha && rawSuppliedSha !== fromUrlSha) return json({ error: "Media SHA-256 does not match fingerprinted URL" }, 400);
+  // A caller-provided hash without a content-addressed storage URL is not trusted.
+  const mediaSha256 = fromUrlSha || null;
   const researchRunId = `rv-${createHash("sha256").update(videoUrl).digest("hex").slice(0,16)}`;
+
+  if (mediaSha256) {
+    const { data: byHash, error: hashErr } = await db.from("review_video_queue")
+      .select("research_run_id,status,title,video_url,media_sha256")
+      .eq("media_sha256", mediaSha256)
+      .neq("status", "rejected")
+      .maybeSingle();
+    if (hashErr) return json({ error: "Duplicate media check failed" }, 500);
+    if (byHash) {
+      if (byHash.status !== "ready_for_review") return json({ error: "Review row has already advanced beyond staging" }, 409);
+      if (byHash.video_url !== videoUrl) {
+        return json({ error: "Identical video media already exists in an active review identity", existingResearchRunId: byHash.research_run_id }, 409);
+      }
+      return json({ status: "staged_for_owner_review", state: "READY_FOR_REVIEW", approved: false, duplicate: true, videoUrl: byHash.video_url, title: byHash.title, researchRunId: byHash.research_run_id, mediaSha256, campaignId: `bb-${byHash.research_run_id}` });
+    }
+  }
+
+  // Detect suspected re-encodes without deleting historical videos.
+  let duplicateReviewStatus = "clear";
+  let suspectedDuplicateOf = null;
+  const reencodeQuery = db.from("review_video_queue")
+    .select("research_run_id,title,size_bytes,duration_seconds,width,height,media_sha256,status");
+  const candidates = typeof reencodeQuery?.in === "function"
+    ? (await reencodeQuery
+        .in("status", ["ready_for_review", "approved", "publishing", "published"])
+        .eq("width", Math.round(width))
+        .eq("height", Math.round(height))
+        .limit(50))?.data
+    : null;
+  if (Array.isArray(candidates)) {
+    const normTitle = title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const match = candidates.find((c) => {
+      if (mediaSha256 && c.media_sha256 === mediaSha256) return false;
+      const durDiff = Math.abs(Number(c.duration_seconds || 0) - durationSeconds);
+      if (durDiff > 0.5) return false;
+      const cTitle = String(c.title || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      const sizeRatio = c.size_bytes ? Math.abs(Number(c.size_bytes) - sizeBytes) / Number(c.size_bytes) : 1;
+      return (normTitle && cTitle === normTitle) || sizeRatio <= 0.05;
+    });
+    if (match) {
+      duplicateReviewStatus = "suspected_reencode";
+      suspectedDuplicateOf = match.research_run_id;
+    }
+  }
+
   const now = new Date().toISOString();
   // Atomic insert-or-ignore. Never mutate an existing approval/publishing record.
   const { data: inserted, error } = await db.from("review_video_queue").upsert(
-    { research_run_id: researchRunId, video_url: videoUrl, title, size_bytes: Math.round(sizeBytes), duration_seconds: durationSeconds, width: Math.round(width), height: Math.round(height), vertical: verticalFor(title), status: "ready_for_review", rejection_reason: null, rejected_at: null, last_error: null, updated_at: now },
+    {
+      research_run_id: researchRunId,
+      video_url: videoUrl,
+      title,
+      canonical_public_title: canonicalPublicTitle,
+      ...(mediaSha256 ? { media_sha256: mediaSha256 } : {}),
+      ...(selectedProduct ? { selected_product: selectedProduct } : {}),
+      duplicate_review_status: duplicateReviewStatus,
+      suspected_duplicate_of: suspectedDuplicateOf,
+      size_bytes: Math.round(sizeBytes),
+      duration_seconds: durationSeconds,
+      width: Math.round(width),
+      height: Math.round(height),
+      vertical: verticalFor(title),
+      status: "ready_for_review",
+      rejection_reason: null,
+      rejected_at: null,
+      last_error: null,
+      updated_at: now,
+    },
     { onConflict: "research_run_id", ignoreDuplicates: true },
   ).select("research_run_id");
-  if (error) return json({ error: "Unable to stage video" }, 500);
+  if (error) {
+    if (error.code === "23505") return json({ error: "Identical video media already exists in the review queue" }, 409);
+    return json({ error: "Unable to stage video" }, 500);
+  }
   if (Array.isArray(inserted) && inserted.length > 0) {
-    return json({ status: "staged_for_owner_review", state: "READY_FOR_REVIEW", approved: false, duplicate: false, videoUrl, title, researchRunId, campaignId: `bb-${researchRunId}` });
+    return json({
+      status: duplicateReviewStatus === "suspected_reencode" ? "held_for_duplicate_review" : "staged_for_owner_review",
+      state: duplicateReviewStatus === "suspected_reencode" ? "HELD_FOR_DUPLICATE_REVIEW" : "READY_FOR_REVIEW",
+      approved: false,
+      duplicate: false,
+      suspectedReencode: duplicateReviewStatus === "suspected_reencode",
+      suspectedDuplicateOf,
+      videoUrl,
+      title,
+      canonicalPublicTitle,
+      ...(mediaSha256 ? { mediaSha256 } : {}),
+      researchRunId,
+      campaignId: `bb-${researchRunId}`,
+    });
   }
   const { data: canonical, error: canonicalError } = await db.from("review_video_queue")
-    .select("status,title,video_url")
+    .select("status,title,video_url,media_sha256")
     .eq("research_run_id", researchRunId)
     .maybeSingle();
   if (canonicalError || !canonical) return json({ error: "Queue verification failed" }, 500);
   if (canonical.status !== "ready_for_review") return json({ error: "Review row has already advanced beyond staging" }, 409);
   if (canonical.video_url !== videoUrl || !canonical.title) return json({ error: "Canonical review identity mismatch" }, 409);
-  return json({ status: "staged_for_owner_review", state: "READY_FOR_REVIEW", approved: false, duplicate: true, videoUrl: canonical.video_url, title: canonical.title, researchRunId, campaignId: `bb-${researchRunId}` });
+  return json({ status: "staged_for_owner_review", state: "READY_FOR_REVIEW", approved: false, duplicate: true, videoUrl: canonical.video_url, title: canonical.title, ...(canonical.media_sha256 ? { mediaSha256: canonical.media_sha256 } : {}), researchRunId, campaignId: `bb-${researchRunId}` });
 }
 async function listReady(req: Request, body: any) {
   if (!await ownerControlAuthorized(req)) return json({ error: "Unauthorized" }, 401);
@@ -166,7 +260,7 @@ async function listReady(req: Request, body: any) {
       maxPages: OWNER_REVIEW_MAX_PAGES,
       fetchPage: async (from, to) => {
         const { data, error } = await db.from("review_video_queue")
-          .select("research_run_id,video_url,title,vertical,size_bytes,duration_seconds,width,height,status,approved_at,created_at,updated_at,last_error")
+          .select("research_run_id,video_url,title,canonical_public_title,selected_product,media_sha256,youtube_audience,approval_digest,duplicate_review_status,suspected_duplicate_of,vertical,size_bytes,duration_seconds,width,height,status,approved_at,created_at,updated_at,last_error")
           .in("status", statuses)
           .order("created_at", { ascending: false })
           .range(from, to);
@@ -183,28 +277,102 @@ async function listReady(req: Request, body: any) {
 }
 async function approve(req: Request, body: any) {
   if (!await ownerControlAuthorized(req)) return json({ error: "Unauthorized" }, 401);
-  const videoUrl = safeHttps(body?.videoUrl); if (!videoUrl) return json({ error: "Invalid video URL" }, 400);
+  const researchRunId = clean(body?.researchRunId, 40);
+  const videoUrl = safeHttps(body?.videoUrl);
+  const reviewedTitle = typeof body?.reviewedTitle === "string" ? body.reviewedTitle : "";
+  const canonicalPublicTitle = clean(body?.canonicalPublicTitle, 120);
+  const youtubeAudience = clean(body?.youtubeAudience, 32);
+  const mediaSha256 = clean(body?.mediaSha256, 64).toLowerCase();
+  const approvalDigest = clean(body?.approvalDigest, 64).toLowerCase();
+  const approvalSnapshot = body?.approvalSnapshot;
+  const ownProductId = body?.ownProductId ? clean(body.ownProductId, 40) : null;
+
+  if (
+    !/^rv-[a-f0-9]{16}$/.test(researchRunId) ||
+    !videoUrl ||
+    !reviewedTitle ||
+    !canonicalPublicTitle ||
+    !["made_for_kids", "not_made_for_kids"].includes(youtubeAudience) ||
+    !SHA256_RE.test(mediaSha256) ||
+    !SHA256_RE.test(approvalDigest) ||
+    !approvalSnapshot || typeof approvalSnapshot !== "object" || Array.isArray(approvalSnapshot) ||
+    approvalSnapshot.research_run_id !== researchRunId ||
+    approvalSnapshot.video_url !== videoUrl ||
+    approvalSnapshot.reviewed_title !== reviewedTitle ||
+    approvalSnapshot.media_sha256 !== mediaSha256 ||
+    approvalSnapshot.youtube_audience !== youtubeAudience
+  ) {
+    return json({ error: "Complete immutable approval identity is required" }, 400);
+  }
+
+  // Cryptographically bind the complete snapshot, not just selected top-level fields.
+  const canonicalizeApproval = (value: any): any => Array.isArray(value)
+    ? value.map(canonicalizeApproval)
+    : value && typeof value === "object"
+      ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalizeApproval(value[key])]))
+      : value;
+  const encodedApproval = new TextEncoder().encode(JSON.stringify(canonicalizeApproval(approvalSnapshot)));
+  const digestBytes = new Uint8Array(await crypto.subtle.digest("SHA-256", encodedApproval));
+  const verifiedDigest = Array.from(digestBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  if (verifiedDigest !== approvalDigest || approvalSnapshot.schema_version !== 1 ||
+      approvalSnapshot.canonical_public_title !== canonicalPublicTitle ||
+      (approvalSnapshot.own_product_id || null) !== ownProductId ||
+      !approvalSnapshot.channels?.youtube || !approvalSnapshot.channels?.tiktok) {
+    return json({ error: "Approval digest or complete snapshot mismatch" }, 409);
+  }
+
   const now = new Date().toISOString();
-  const { data, error } = await db.from("review_video_queue").update({ status: "approved", approved_at: now, updated_at: now, last_error: null }).eq("video_url", videoUrl).eq("status", "ready_for_review").select("research_run_id,video_url,title,vertical").maybeSingle();
+  const { data, error } = await db.from("review_video_queue")
+    .update({
+      status: "approved",
+      approved_at: now,
+      updated_at: now,
+      last_error: null,
+      media_sha256: mediaSha256,
+      canonical_public_title: canonicalPublicTitle,
+      youtube_audience: youtubeAudience,
+      ...(ownProductId ? { selected_product: ownProductId } : {}),
+      approval_snapshot: approvalSnapshot,
+      approval_digest: approvalDigest,
+    })
+    .eq("research_run_id", researchRunId)
+    .eq("video_url", videoUrl)
+    .eq("title", reviewedTitle)
+    .eq("status", "ready_for_review")
+    .neq("duplicate_review_status", "suspected_reencode")
+    .select("research_run_id,video_url,title,canonical_public_title,selected_product,media_sha256,youtube_audience,approval_digest,vertical")
+    .maybeSingle();
   if (error) return json({ error: "Approval failed" }, 500);
   if (!data) {
     const { data: existing, error: existingError } = await db.from("review_video_queue")
-      .select("research_run_id,video_url,title,vertical,status,approved_at")
-      .eq("video_url", videoUrl)
+      .select("research_run_id,video_url,title,canonical_public_title,selected_product,media_sha256,youtube_audience,approval_digest,duplicate_review_status,vertical,status,approved_at")
+      .eq("research_run_id", researchRunId)
       .maybeSingle();
     if (existingError) return json({ error: "Approval lookup failed" }, 500);
+    if (existing?.duplicate_review_status === "suspected_reencode") {
+      return json({ error: "Video is held as a suspected re-encode; resolve duplicate hold before approving" }, 409);
+    }
     if (existing?.status === "approved" && existing.approved_at) {
+      if (
+        existing.video_url !== videoUrl ||
+        existing.title !== reviewedTitle ||
+        (existing.approval_digest && existing.approval_digest !== approvalDigest)
+      ) {
+        return json({ error: "Approval identity conflict on already-approved video" }, 409);
+      }
       return json({
         ok: true,
         state: "APPROVED",
         research_run_id: existing.research_run_id,
         video_url: existing.video_url,
         title: existing.title,
+        canonical_public_title: existing.canonical_public_title,
+        approval_digest: existing.approval_digest || approvalDigest,
         vertical: existing.vertical,
         idempotent: true,
       });
     }
-    return json({ error: "Video is not waiting for approval" }, 409);
+    return json({ error: "Video is not waiting for approval or identity changed" }, 409);
   }
   return json({ ok: true, state: "APPROVED", ...data, idempotent: false });
 }
@@ -296,7 +464,7 @@ async function nextApprovedForChannel(channel: string, researchRunId = "") {
   // scan the queue (and never miss a row beyond the scan window).
   if (isAddOnChannel(channel) && !researchRunId) return null;
   let query = db.from("review_video_queue")
-    .select("research_run_id,video_url,title,vertical,published_channels,buffer_post_ids,public_urls")
+    .select("research_run_id,video_url,title,canonical_public_title,selected_product,media_sha256,youtube_audience,approval_snapshot,approval_digest,vertical,published_channels,buffer_post_ids,public_urls")
     .or(claimableStatusFilter(channel))
     .order("approved_at", { ascending: true });
   if (researchRunId) query = query.eq("research_run_id", researchRunId);
@@ -342,7 +510,7 @@ async function claim(req: Request, body: any) {
     .update({ status: "publishing", publishing_at: now, updated_at: now })
     .eq("research_run_id", item.research_run_id)
     .or(claimableStatusFilter(channel))
-    .select("research_run_id,video_url,title,vertical,published_channels,buffer_post_ids,public_urls,publishing_at")
+    .select("research_run_id,video_url,title,canonical_public_title,selected_product,media_sha256,youtube_audience,approval_snapshot,approval_digest,vertical,published_channels,buffer_post_ids,public_urls,publishing_at")
     .maybeSingle();
   if (claimError) return json({ error: "Queue claim failed" }, 500);
   return json({ ok: true, item: claimed || null });
@@ -357,7 +525,7 @@ async function repairTitle(req: Request, body: any) {
   if (!isPublicVideoTitle(title)) return json({ error: "Invalid repaired public title" }, 400);
 
   const { data, error } = await db.from("review_video_queue")
-    .update({ title, updated_at: new Date().toISOString(), last_error: null })
+    .update({ title, canonical_public_title: title, updated_at: new Date().toISOString(), last_error: null })
     .eq("research_run_id", researchRunId)
     .eq("status", "publishing")
     .eq("publishing_at", leaseToken)
