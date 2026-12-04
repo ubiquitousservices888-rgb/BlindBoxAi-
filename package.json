@@ -7,6 +7,7 @@
     "start": "next start",
     "qa:unit": "npm test && node --test scripts/qa-boundaries.test.mjs scripts/blindbox-supabase-boundary.test.mjs && npm run review-stage:contract:test && npm run pro:test",
     "qa:boundaries": "node scripts/qa-boundaries.mjs",
+    "qa:postgres": "node --test scripts/buffer-draft-ledger-postgres.test.mjs",
     "qa:integration": "node --test scripts/qa-services.integration.test.mjs",
     "qa:e2e": "node tests/pro-next.integration.mjs && playwright test",
     "qa:smoke": "node scripts/qa-production-smoke.mjs",
