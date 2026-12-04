@@ -44,13 +44,28 @@ function server({ overlapFirstTwoPosts = false } = {}) {
     }
     const row = rows.get(q.get('claim_key')?.slice(3));
     if (init.method === 'GET') return reply(row ? [row] : []);
+    assert.equal(init.method, 'PATCH');
+    if (!body || typeof body !== 'object' || Array.isArray(body) ||
+        Object.keys(body).length === 0 ||
+        Object.keys(body).some(field => !['observed_post_id', 'confirmed'].includes(field))) {
+      return new Response('forbidden ledger update fields', { status: 403 });
+    }
+    if (('confirmed' in body && typeof body.confirmed !== 'boolean') ||
+        ('observed_post_id' in body && body.observed_post_id !== null &&
+          (typeof body.observed_post_id !== 'string' || !/^[A-Za-z0-9_-]{1,200}$/.test(body.observed_post_id)))) {
+      return new Response('invalid ledger update value', { status: 400 });
+    }
     if (!row || q.get('identity') !== `eq.${row.identity}` || row.confirmed) return reply([]);
     if ('observed_post_id' in body && row.observed_post_id !== null && row.observed_post_id !== body.observed_post_id) return reply([]);
-    if ('observed_post_id' in body && [...rows.values()].some(other => other !== row && other.observed_post_id === body.observed_post_id)) {
+    if ('observed_post_id' in body && body.observed_post_id !== null && [...rows.values()].some(other => other !== row && other.observed_post_id === body.observed_post_id)) {
       return new Response('duplicate provider receipt', { status: 409 });
     }
     if ('confirmed' in body && q.get('observed_post_id') !== `eq.${row.observed_post_id}`) return reply([]);
-    Object.assign(row, body);
+    const next = { ...row, ...body };
+    if (next.confirmed && next.observed_post_id === null) {
+      return new Response('confirmation requires a receipt', { status: 409 });
+    }
+    Object.assign(row, next);
     return reply([row]);
   };
   return { rows, calls, fetchImpl, arrivals: () => arrivals, adapter: () => createBufferDraftLedger({ url, serviceKey: 'test-only', fetchImpl }) };
@@ -127,6 +142,51 @@ test('mock ledger rejects wrong endpoint and missing or incorrect authentication
   }
   assert.equal(s.rows.size, 0);
   assert.deepEqual(s.calls, []);
+});
+
+test('mock ledger enforces immutable fields and receipt-before-confirmation without state changes on rejection', async () => {
+  const s = server();
+  const a = s.adapter();
+  await a.claim({ key, identity });
+  const patch = async (body, receipt = 'null') => {
+    const target = new URL('/rest/v1/buffer_native_draft_claims', url);
+    target.searchParams.set('claim_key', `eq.${key}`);
+    target.searchParams.set('identity', `eq.${identity}`);
+    target.searchParams.set('observed_post_id', `eq.${receipt}`);
+    target.searchParams.set('confirmed', 'eq.false');
+    return s.fetchImpl(target, {
+      method: 'PATCH', redirect: 'error',
+      headers: { apikey: 'test-only', Authorization: 'Bearer test-only',
+        'Content-Type': 'application/json', Prefer: 'return=representation' },
+      body: JSON.stringify(body),
+    });
+  };
+  const before = structuredClone(s.rows.get(key));
+  for (const body of [
+    { identity: 'c'.repeat(64) },
+    { claim_key: 'd'.repeat(64) },
+    { created_at: '2026-01-01T00:00:00Z' },
+    { unexpected: true },
+    { identity: 'c'.repeat(64), observed_post_id: 'post_1' },
+  ]) {
+    assert.equal((await patch(body)).status, 403);
+    assert.deepEqual(s.rows.get(key), before);
+    assert.equal(s.rows.size, 1);
+  }
+  for (const body of [{ observed_post_id: '' }, { observed_post_id: 123 }, { confirmed: 'true' }]) {
+    assert.equal((await patch(body)).status, 400);
+    assert.deepEqual(s.rows.get(key), before);
+  }
+  for (const body of [{ confirmed: true }, { confirmed: true, observed_post_id: null }]) {
+    assert.equal((await patch(body)).status, 409);
+    assert.deepEqual(s.rows.get(key), before);
+  }
+  await a.observe({ key, identity, id: 'post_1' });
+  await a.confirm({ key, identity, id: 'post_1' });
+  const confirmed = structuredClone(s.rows.get(key));
+  assert.deepEqual(confirmed, { ...before, observed_post_id: 'post_1', confirmed: true });
+  assert.equal((await patch({ confirmed: false }, 'post_1')).status, 200);
+  assert.deepEqual(s.rows.get(key), confirmed);
 });
 
 test('reject wrong project, unsafe IDs and malformed server responses', async () => {
