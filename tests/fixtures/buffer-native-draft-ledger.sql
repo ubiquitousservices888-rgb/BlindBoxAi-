@@ -24,6 +24,9 @@ begin
      or (old.confirmed and not new.confirmed) then
     raise exception 'immutable_native_draft_claim';
   end if;
+  if new.confirmed and not old.confirmed and old.observed_post_id is null then
+    raise exception 'native_draft_receipt_checkpoint_required';
+  end if;
   return new;
 end $$;
 revoke all on function public.buffer_native_draft_immutable() from public, anon, authenticated;

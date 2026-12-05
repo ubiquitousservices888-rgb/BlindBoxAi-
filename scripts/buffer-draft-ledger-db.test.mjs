@@ -18,6 +18,9 @@ test('native draft ledger SQL enforces atomic insert, role separation and immuta
     assert.equal((await db.query(claim, [key, identity])).rows.length, 1);
     assert.equal((await db.query(claim, [key, 'c'.repeat(64)])).rows.length, 0);
     await assert.rejects(db.query('update public.buffer_native_draft_claims set confirmed=true where claim_key=$1', [key]));
+    await assert.rejects(db.query('update public.buffer_native_draft_claims set observed_post_id=$1, confirmed=true where claim_key=$2', ['post_1', key]), /native_draft_receipt_checkpoint_required/);
+    assert.deepEqual((await db.query('select observed_post_id,confirmed from public.buffer_native_draft_claims')).rows,
+      [{ observed_post_id: null, confirmed: false }]);
     await db.query('update public.buffer_native_draft_claims set observed_post_id=$1 where claim_key=$2', ['post_1', key]);
     await assert.rejects(db.query('update public.buffer_native_draft_claims set observed_post_id=$1 where claim_key=$2', ['post_2', key]));
     await assert.rejects(db.query('update public.buffer_native_draft_claims set identity=$1 where claim_key=$2', ['c'.repeat(64), key]));

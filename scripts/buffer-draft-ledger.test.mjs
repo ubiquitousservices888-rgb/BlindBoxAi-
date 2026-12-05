@@ -62,7 +62,7 @@ function server({ overlapFirstTwoPosts = false } = {}) {
     }
     if ('confirmed' in body && q.get('observed_post_id') !== `eq.${row.observed_post_id}`) return reply([]);
     const next = { ...row, ...body };
-    if (next.confirmed && next.observed_post_id === null) {
+    if (next.confirmed && (row.observed_post_id === null || next.observed_post_id === null)) {
       return new Response('confirmation requires a receipt', { status: 409 });
     }
     Object.assign(row, next);
@@ -177,7 +177,7 @@ test('mock ledger enforces immutable fields and receipt-before-confirmation with
     assert.equal((await patch(body)).status, 400);
     assert.deepEqual(s.rows.get(key), before);
   }
-  for (const body of [{ confirmed: true }, { confirmed: true, observed_post_id: null }]) {
+  for (const body of [{ confirmed: true }, { confirmed: true, observed_post_id: null }, { confirmed: true, observed_post_id: 'post_1' }]) {
     assert.equal((await patch(body)).status, 409);
     assert.deepEqual(s.rows.get(key), before);
   }

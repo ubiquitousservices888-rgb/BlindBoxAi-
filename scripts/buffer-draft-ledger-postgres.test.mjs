@@ -75,6 +75,15 @@ test('independent PostgreSQL transactions serialize native draft claims', async 
     }
     assert.equal(sql('select count(*) from public.buffer_native_draft_claims'), '1');
     assert.equal(sql('select identity || \'|\' || coalesce(observed_post_id,\'NULL\') || \'|\' || confirmed::text from public.buffer_native_draft_claims'), `${winner}|NULL|false`);
+    const serviceSql = statement => sql(`set role service_role; ${statement}`);
+    const checkpoint = `select coalesce(observed_post_id,'NULL') || '|' || confirmed::text from public.buffer_native_draft_claims where claim_key='${key}'`;
+    assert.throws(() => serviceSql(`update public.buffer_native_draft_claims set observed_post_id='post_1', confirmed=true where claim_key='${key}'`),
+      error => /native_draft_receipt_checkpoint_required/.test(String(error.stderr)));
+    assert.equal(sql(checkpoint), 'NULL|false');
+    serviceSql(`update public.buffer_native_draft_claims set observed_post_id='post_1' where claim_key='${key}'`);
+    assert.equal(sql(checkpoint), 'post_1|false');
+    serviceSql(`update public.buffer_native_draft_claims set confirmed=true where claim_key='${key}'`);
+    assert.equal(sql(checkpoint), 'post_1|true');
   } finally {
     for (const child of clients) if (child.exitCode === null) child.kill();
     try {
