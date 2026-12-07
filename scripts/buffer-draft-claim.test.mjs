@@ -26,6 +26,8 @@ function fixture() {
   const expectedInput = structuredClone(input);
   const receipt = { data: { createPost: { post: { id: 'p1', channelId: 'yt', text: 'reviewed', status: 'needs_approval' } } } };
   const args = { run: 'rv-0123456789abcdef', mediaSha, destination: 'yt', input, reviewedInput: structuredClone(input), ledger,
+    verifyChannelBinding: async () => ({ verified: true, authorized: true, channelId: 'yt', organizationId: 'approved-org', service: 'youtube' }),
+    verifyContentProvenance: async () => ({ verified: true, mediaSha, destination: 'yt', service: 'youtube', organizationId: 'approved-org', rightsCleared: true, attributionVerified: true, disclosuresVerified: true, platformLabelsVerified: true }),
     fetchMedia: async (url, options) => {
       assert.equal(url, mediaUrl);
       assert.equal(options.redirect, 'error');
@@ -280,5 +282,29 @@ test('manual-owner draft cannot silently flip reviewed approval mode or bypass i
   const { args, events } = fixture();
   args.input.needsApproval = false;
   await assert.rejects(claimNativeDraft(args), /immutable reviewed input/);
+  assert.deepEqual(events, []);
+});
+
+test('P1: fail closed before fetch or claim on missing, mismatched or unauthorized trusted channel binding', async () => {
+  for (const invalid of [undefined, null, { verified: false }, { verified: true, authorized: true, channelId: 'other', organizationId: 'approved-org', service: 'youtube' }, { verified: true, authorized: false, channelId: 'yt', organizationId: 'approved-org', service: 'youtube' }, { verified: true, authorized: true, channelId: 'yt', organizationId: '', service: 'youtube' }, { verified: true, authorized: true, channelId: 'yt', organizationId: 'approved-org', service: 'other' }]) {
+    const { args, events, mediaRequests } = fixture();
+    args.verifyChannelBinding = invalid === undefined ? undefined : async () => invalid;
+    await assert.rejects(claimNativeDraft(args), /verifiers required|Unauthorized Buffer channel binding/);
+    assert.deepEqual(events, []);
+    assert.deepEqual(mediaRequests, []);
+  }
+});
+test('P1: fail closed before fetch or claim on missing rights, attribution, disclosure or labeling evidence', async () => {
+  for (const field of ['verified', 'rightsCleared', 'attributionVerified', 'disclosuresVerified', 'platformLabelsVerified']) {
+    const { args, events, mediaRequests } = fixture();
+    const original = args.verifyContentProvenance;
+    args.verifyContentProvenance = async value => ({ ...(await original(value)), [field]: false });
+    await assert.rejects(claimNativeDraft(args), /Unverified video rights/);
+    assert.deepEqual(events, []);
+    assert.deepEqual(mediaRequests, []);
+  }
+  const { args, events } = fixture();
+  args.verifyContentProvenance = undefined;
+  await assert.rejects(claimNativeDraft(args), /verifiers required/);
   assert.deepEqual(events, []);
 });
