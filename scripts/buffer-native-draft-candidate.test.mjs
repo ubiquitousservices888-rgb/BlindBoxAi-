@@ -75,6 +75,9 @@ async function handoff(item, target, permission, rows, send, readback = async ()
     },
   };
   return claimNativeDraft({ run: item.run, mediaSha: item.sha, destination: target.id, input, reviewedInput: structuredClone(input), ledger,
+    // Disposable test-only trust adapters; production must read authoritative records.
+    verifyChannelBinding: async () => ({ verified: true, authorized: true, channelId: target.id, organizationId: 'test-org', service: target.service }),
+    verifyContentProvenance: async () => ({ verified: true, mediaSha: item.sha, destination: target.id, organizationId: 'test-org', service: target.service, rightsCleared: true, attributionVerified: true, disclosuresVerified: true, platformLabelsVerified: true }),
     fetchMedia: async url => {
       assert.ok([media, alternateMedia].includes(url), 'untrusted fixture media URL');
       return new Response(sourceBytes, { headers: { 'content-type': 'video/mp4' } });
