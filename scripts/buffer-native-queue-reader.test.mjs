@@ -45,3 +45,10 @@ test('blocks all historical publication state and malformed metadata', async () 
     await assert.rejects(fixture([{ ...row, ...patch }]).read(run));
   }
 });
+
+test('accepts the live Postgres numeric string representation without broad coercion', async () => {
+  assert.equal((await fixture([{ ...row, duration_seconds: '15.34839' }]).read(run)).durationSeconds, 15.34839);
+  for (const duration_seconds of ['181', '0', 'NaN', '1e1', ' 20 ', '', true, null]) {
+    await assert.rejects(fixture([{ ...row, duration_seconds }]).read(run));
+  }
+});
