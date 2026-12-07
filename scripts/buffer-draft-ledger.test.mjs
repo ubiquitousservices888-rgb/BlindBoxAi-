@@ -112,6 +112,8 @@ test('lost Buffer response leaves persistent claim across adapter replacement', 
   const input = { channelId: 'yt', text: 'reviewed', saveToDraft: true, needsApproval: true, mode: 'addToQueue', schedulingType: 'notification',
     assets: [{ video: { url: mediaUrl } }] };
   const args = { run: 'rv-0123456789abcdef', mediaSha, destination: 'yt', input, reviewedInput: structuredClone(input),
+    verifyChannelBinding: async () => ({ verified: true, authorized: true, channelId: 'yt', organizationId: 'test-org', service: 'youtube' }),
+    verifyContentProvenance: async () => ({ verified: true, mediaSha, destination: 'yt', organizationId: 'test-org', service: 'youtube', rightsCleared: true, attributionVerified: true, disclosuresVerified: true, platformLabelsVerified: true }),
     fetchMedia: async (url) => { assert.equal(url, mediaUrl); return new Response(sourceBytes, { headers: { 'content-type': 'video/mp4' } }); },
     send: async () => { sends++; throw new Error('lost'); }, verify: async () => true };
   await assert.rejects(claimNativeDraft({ ...args, ledger: s.adapter() }), /lost/);
