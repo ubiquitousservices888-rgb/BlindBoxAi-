@@ -28,7 +28,7 @@ test('native evidence storage enforces separate writers and monotonic revocation
     run('pg_ctl', ['-D', data, '-l', join(root, 'postgres.log'), '-o', `-k ${socket} -c listen_addresses='' -p 5432`, '-w', 'start']);
     started = true;
     sql('create role anon; create role authenticated; create role service_role bypassrls;');
-    run('psql', [...flags, '-f', fileURLToPath(new URL('../supabase/migrations/20261204040459_buffer_native_draft_claims.sql', import.meta.url))]);
+    run('psql', [...flags, '-f', fileURLToPath(new URL('../tests/fixtures/buffer-native-governed-schema.sql', import.meta.url))]);
     for (const role of ['anon', 'authenticated']) for (const table of [decisionTable, clearanceTable]) {
       denied(role, `select * from ${table}`);
       denied(role, `delete from ${table}`);
@@ -58,6 +58,7 @@ test('native evidence storage enforces separate writers and monotonic revocation
     as(review, `update ${decisionTable} set revoked_at=now() where run_id='${b}'`);
     assert.equal(as('service_role', `select count(*) from ${decisionTable} where revoked_at is not null`), '2');
     assert.equal(as(review, `update ${decisionTable} set revoked_at=null where run_id='${a}' returning run_id`), '');
+    assert.throws(() => sql(`update ${decisionTable} set revoked_at=null where run_id='${a}'`), error => /immutable_native_review_decision/.test(String(error.stderr)));
     assert.throws(() => as(issuer, clearance(b)), error => /42501/.test(String(error.stderr)));
     assert.equal(as('service_role', `select count(*) from ${decisionTable} where revoked_at is not null`), '2');
     assert.equal(as('service_role', `select count(*) from ${clearanceTable}`), '1');

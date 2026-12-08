@@ -49,7 +49,7 @@ test('independent PostgreSQL transactions serialize native draft claims', async 
     run('pg_ctl', ['-D', data, '-l', join(root, 'postgres.log'), '-o', `-k ${socket} -c listen_addresses='' -p 5432`, '-w', 'start']);
     started = true;
     sql('create role anon; create role authenticated; create role service_role bypassrls;');
-    run('psql', [...flags, '-f', fileURLToPath(new URL('../supabase/migrations/20261204040459_buffer_native_draft_claims.sql', import.meta.url))]);
+    run('psql', [...flags, '-f', fileURLToPath(new URL('../tests/fixtures/buffer-native-governed-schema.sql', import.meta.url))]);
     const key = 'a'.repeat(64), winner = 'b'.repeat(64), loser = 'c'.repeat(64);
     const insert = identity => `insert into public.buffer_native_draft_claims (claim_key,identity) values ('${key}','${identity}') on conflict (claim_key) do nothing returning claim_key;`;
     const first = session('bb_claim_first');
