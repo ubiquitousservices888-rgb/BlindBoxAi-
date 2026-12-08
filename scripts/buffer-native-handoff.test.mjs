@@ -8,14 +8,14 @@ function fixture(service = 'youtube') {
   const destination = service === 'youtube' ? youtubeId : tiktokId;
   const reviewedInput = { channelId: destination, text: 'Reviewed caption', saveToDraft: true, needsApproval: false, mode: 'addToQueue', schedulingType: 'notification', assets: [{video:{url:candidate.videoUrl}}], metadata: service === 'youtube' ? {youtube:{title:'Reviewed title',categoryId:'27',madeForKids:false,isAiGenerated:true}} : {tiktok:{isAiGenerated:true}} };
   const record = {run,service,destination,organizationId,mediaSha:'d'.repeat(64),candidate:structuredClone(candidate),reviewedInput};
-  const events = [], state = {fence:true,verified:true,closeFence:false,revokeBeforeSend:false,lateBinding:null};
+  const events = [], state = {fence:true,verified:true,closeFence:false,revokeBeforeSend:false,lateBinding:null,closeFenceDuringFinalBinding:false};
   const ledger = {claim:async()=>{},observe:async()=>{},confirm:async()=>{}};
   const transport = createNativeDraftTransport({token:'disposable',youtubeId,tiktokId,fetchImpl:async()=>{events.push('provider');return Response.json({data:{createPost:{post:{id:'draft-1'}}}});}});
   const handoff = createNativeHandoffCoordinator({ youtubeId,tiktokId,organizationId,ledger,transport,
     verifyLegacyFence:async()=>{events.push('fence');return state.fence;},
     readCandidate:async()=>{events.push('queue');return structuredClone(candidate);},
     readEvidence:async()=>{events.push('evidence');return {payload:JSON.stringify(record)};},
-    verifyChannelBinding:async args=>{events.push('channel');assert.deepEqual(args,{destination,channelId:destination});return {verified:true,authorized:true,channelId:destination,organizationId,service,...(events.filter(e=>e==='fence').length>=3 ? state.lateBinding : null)};},
+    verifyChannelBinding:async args=>{events.push('channel');assert.deepEqual(args,{destination,channelId:destination});if(state.closeFenceDuringFinalBinding && events.filter(e=>e==='fence').length>=3)state.fence=false;return {verified:true,authorized:true,channelId:destination,organizationId,service,...(events.filter(e=>e==='fence').length>=3 ? state.lateBinding : null)};},
     verifyContentProvenance:async()=>{events.push('proof');if(!state.verified)throw Error('Invalid signature');return {verified:true,mediaSha:record.mediaSha,destination,service,organizationId,rightsCleared:true,attributionVerified:true,disclosuresVerified:true,platformLabelsVerified:true};},
     createMediaBudget:args=>{events.push('budget');assert.deepEqual(args,{videoUrl:candidate.videoUrl,sizeBytes:10,maxReads:2});return {fetchMedia:async()=>{}};},
     // Disposable coordinator contract only; the real ledger/claim and signed
@@ -25,7 +25,7 @@ function fixture(service = 'youtube') {
   return {handoff,record,state,events,selector:{run,service}};
 }
 test('only a stored-record-derived exact primary selector reaches the draft claim boundary',async()=>{
-  for(const service of ['youtube','tiktok']){const f=fixture(service);assert.deepEqual(await f.handoff(f.selector),{state:'AWAITING_OWNER',published:false});assert.deepEqual(f.events,['fence','queue','evidence','budget','claim-boundary','fence','channel','proof','fence','proof','channel','provider']);}
+  for(const service of ['youtube','tiktok']){const f=fixture(service);assert.deepEqual(await f.handoff(f.selector),{state:'AWAITING_OWNER',published:false});assert.deepEqual(f.events,['fence','queue','evidence','budget','claim-boundary','fence','channel','proof','fence','proof','channel','fence','provider']);}
 });
 test('legacy fence and invalid selectors stop before queue or provider access',async()=>{
   const f=fixture();f.state.fence=false;await assert.rejects(f.handoff(f.selector),/retirement/);assert.deepEqual(f.events,['fence']);
@@ -48,5 +48,13 @@ test('final fence cannot allow a stale channel binding to reach Buffer',async()=
       await assert.rejects(f.handoff(f.selector),/destination binding changed/);
       assert.equal(f.events.includes('provider'),false);
     }
+  }
+});
+
+test('legacy reactivation during final channel verification prevents the provider send',async()=>{
+  for(const service of ['youtube','tiktok']) {
+    const f=fixture(service);f.state.closeFenceDuringFinalBinding=true;
+    await assert.rejects(f.handoff(f.selector),/retirement/);
+    assert.equal(f.events.includes('provider'),false);
   }
 });
