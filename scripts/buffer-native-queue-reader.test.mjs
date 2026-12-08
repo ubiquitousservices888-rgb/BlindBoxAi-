@@ -52,3 +52,13 @@ test('accepts the live Postgres numeric string representation without broad coer
     await assert.rejects(fixture([{ ...row, duration_seconds }]).read(run));
   }
 });
+
+test('native candidate must meet the existing Shorts aspect ratio and quality floor', async () => {
+  for (const patch of [{width:720,height:1080},{width:720,height:1600},{width:180,height:320},{duration_seconds:0.5}]) {
+    await assert.rejects(fixture([{...row,...patch}]).read(run), /YouTube Short/);
+  }
+  for (const [width,height] of [[720,720],[720,1280],[1080,1920]]) {
+    const actual = await fixture([{...row,width,height}]).read(run);
+    assert.deepEqual([actual.width,actual.height],[width,height]);
+  }
+});
