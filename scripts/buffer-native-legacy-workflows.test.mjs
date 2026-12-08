@@ -35,7 +35,12 @@ test('unfinished, contradictory, or malformed run inventory is rejected',async()
   }
 });
 test('re-enabled workflow, network denial and missing credentials fail closed',async()=>{
-  const f=fixture((c,calls)=>!c.runs&&calls.length===7?{id:c.id,path:paths[c.id],state:'active'}:undefined); assert.equal(await f.verify(),false);
+  const f=fixture((c,calls)=>!c.runs&&calls.length===19?{id:c.id,path:paths[c.id],state:'active'}:undefined); assert.equal(await f.verify(),false);
   assert.equal(await fixture(()=>new Response(null,{status:403})).verify(),false);
   assert.throws(()=>createLegacyWorkflowQuiescenceVerifier({token:''}));
+});
+test('a workflow re-enabled during another workflow inventory is denied',async()=>{
+  const first=357788361, last=374487688;
+  const f=fixture((c,calls)=>!c.runs&&c.id===first&&calls.some(x=>x.id===last&&x.runs)?{id:first,path:paths[first],state:'active'}:undefined);
+  assert.equal(await f.verify(),false);
 });
