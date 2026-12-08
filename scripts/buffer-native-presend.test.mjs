@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { claimNativeDraft } from '../lib/buffer-draft-claim.mjs';
+import { createBufferDraftLedger } from '../lib/buffer-draft-ledger.mjs';
 
 function fixture() {
   const bytes = Buffer.from('disposable exact media');
@@ -46,4 +47,83 @@ test('a changed organization during claim fails even when independently valid', 
   args.ledger.claim = async request => { const result = await claim(request); state.organizationId = 'different-org'; return result; };
   await assert.rejects(claimNativeDraft(args), /authorization changed/);
   assert.equal(events.includes('send'), false);
+});
+
+function egressFixture() {
+  const bytes = Buffer.from('disposable media bytes');
+  const mediaSha = createHash('sha256').update(bytes).digest('hex');
+  const videoUrl = 'https://lazzdoadoqzrzlarerfx.supabase.co/storage/v1/object/public/blindboxai-review-videos/media/review/test.mp4';
+  const destination = 'youtube-fixture', run = 'rv-0123456789abcdef';
+  const input = { channelId: destination, text: 'Reviewed caption', saveToDraft: true, needsApproval: false, mode: 'addToQueue', schedulingType: 'notification', assets: [{ video: { url: videoUrl } }] };
+  const events = [];
+  const rows = new Map();
+  const ledger = createBufferDraftLedger({ url: 'https://lazzdoadoqzrzlarerfx.supabase.co', serviceKey: 'disposable-key', fetchImpl: async (target, init) => {
+    assert.equal(target.origin, 'https://lazzdoadoqzrzlarerfx.supabase.co');
+    assert.equal(target.pathname, '/rest/v1/buffer_native_draft_claims');
+    assert.equal(init.headers.Authorization, 'Bearer disposable-key');
+    assert.equal(init.headers.apikey, 'disposable-key');
+    assert.equal(init.redirect, 'error');
+    events.push(init.method);
+    const key = target.searchParams.get('claim_key')?.slice(3);
+    if (init.method === 'GET') return Response.json(rows.has(key) ? [rows.get(key)] : []);
+    const body = JSON.parse(init.body);
+    if (init.method === 'POST') {
+      if (rows.has(body.claim_key)) return Response.json([]);
+      const row = { ...body, observed_post_id: null, confirmed: false };
+      rows.set(body.claim_key, row);
+      return Response.json([row]);
+    }
+    const row = rows.get(key);
+    Object.assign(row, body);
+    return Response.json([row]);
+  } });
+  const args = { run, mediaSha, destination, input, reviewedInput: structuredClone(input), ledger,
+    verifyChannelBinding: async () => ({ verified: true, authorized: true, channelId: destination, organizationId: 'test-org', service: 'youtube' }),
+    verifyContentProvenance: async () => ({ verified: true, mediaSha, destination, organizationId: 'test-org', service: 'youtube', rightsCleared: true, attributionVerified: true, disclosuresVerified: true, platformLabelsVerified: true }),
+    fetchMedia: async () => { events.push('media'); return new Response(bytes, { headers: { 'content-type': 'video/mp4' } }); },
+    send: async () => { events.push('send'); return { data: { createPost: { post: { id: 'draft_1', status: 'draft', channelId: destination, text: input.text } } } }; },
+    verify: async () => true,
+  };
+  return { args, events, rows };
+}
+
+test('persisted claims avoid repeat media egress and provider submissions', async () => {
+  const { args, events, rows } = egressFixture();
+  assert.equal((await claimNativeDraft(args)).state, 'AWAITING_OWNER');
+  assert.equal(rows.size, 1);
+  assert.equal(events.filter(e => e === 'media').length, 2);
+  const before = events.length;
+  assert.deepEqual(await claimNativeDraft(args), { state: 'RECONCILIATION_REQUIRED' });
+  assert.deepEqual(events.slice(before), ['GET']);
+  await assert.rejects(claimNativeDraft({ ...args, run: 'rv-fedcba9876543210' }), /identity conflict/);
+  assert.deepEqual(events.slice(before), ['GET', 'GET']);
+  assert.equal(events.filter(e => e === 'send').length, 1);
+});
+
+test('failed or malformed early lookup cannot fetch media, create a claim or send', async () => {
+  for (const bad of [async () => { throw new Error('lookup unavailable'); }, async () => undefined, async () => ({ identity: 'bad' })]) {
+    const { args, events, rows } = egressFixture();
+    args.ledger.lookup = bad;
+    await assert.rejects(claimNativeDraft(args));
+    assert.deepEqual(events, []);
+    assert.equal(rows.size, 0);
+  }
+});
+
+test('concurrent empty lookups still require atomic claim and only one send', async () => {
+  const { args, events, rows } = egressFixture();
+  const lookup = args.ledger.lookup;
+  let count = 0, release;
+  const barrier = new Promise(resolve => { release = resolve; });
+  args.ledger.lookup = async request => {
+    const result = await lookup(request);
+    if (++count === 2) release();
+    await barrier;
+    return result;
+  };
+  const results = await Promise.all([claimNativeDraft(args), claimNativeDraft(args)]);
+  assert.deepEqual(results.map(r => r.state).sort(), ['AWAITING_OWNER', 'RECONCILIATION_REQUIRED']);
+  assert.equal(rows.size, 1);
+  assert.equal(events.filter(e => e === 'POST').length, 2);
+  assert.equal(events.filter(e => e === 'send').length, 1);
 });
