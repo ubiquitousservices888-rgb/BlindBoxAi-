@@ -53,10 +53,10 @@ test('independent PostgreSQL transactions serialize native draft claims', async 
     const key = 'a'.repeat(64), winner = 'b'.repeat(64), loser = 'c'.repeat(64);
     const insert = identity => `insert into public.buffer_native_draft_claims (claim_key,identity) values ('${key}','${identity}') on conflict (claim_key) do nothing returning claim_key;`;
     const first = session('bb_claim_first');
-    first.child.stdin.write(`begin; set local role service_role; ${insert(winner)}\n`);
+    first.child.stdin.write(`begin; set local role blindboxai_native_claim_writer; ${insert(winner)}\n`);
     await until("select count(*) from pg_stat_activity where application_name='bb_claim_first' and state='idle in transaction'", 'first insert never held an open transaction');
     const second = session('bb_claim_second');
-    second.child.stdin.end(`begin; set local role service_role; ${insert(loser)} commit;\n`);
+    second.child.stdin.end(`begin; set local role blindboxai_native_claim_writer; ${insert(loser)} commit;\n`);
     await until("select count(*) from pg_stat_activity a join pg_stat_activity b on a.pid = any(pg_blocking_pids(b.pid)) where a.application_name='bb_claim_first' and b.application_name='bb_claim_second' and b.wait_event_type='Lock'", 'second connection never contended for the first claim');
     first.child.stdin.end('commit;\n');
     const result = await Promise.race([Promise.all([first.done, second.done]), delay(10000, null, { ref: false }).then(() => { throw new Error('claim transactions did not finish'); })]);
@@ -75,14 +75,25 @@ test('independent PostgreSQL transactions serialize native draft claims', async 
     }
     assert.equal(sql('select count(*) from public.buffer_native_draft_claims'), '1');
     assert.equal(sql('select identity || \'|\' || coalesce(observed_post_id,\'NULL\') || \'|\' || confirmed::text from public.buffer_native_draft_claims'), `${winner}|NULL|false`);
-    const serviceSql = statement => sql(`set role service_role; ${statement}`);
+    assert.equal(sql("select count(*) from pg_roles where rolname='blindboxai_native_claim_writer' and not rolcanlogin and not rolsuper and not rolbypassrls and not rolcreaterole and not rolcreatedb"), '1');
+    for (const role of ['service_role', 'blindboxai_native_review_writer', 'blindboxai_native_clearance_writer']) {
+      assert.equal(sql(`select pg_has_role('${role}', 'blindboxai_native_claim_writer', 'MEMBER')`), 'f');
+      for (const statement of [
+        insert(loser),
+        `update public.buffer_native_draft_claims set observed_post_id='forbidden' where claim_key='${key}'`,
+        `update public.buffer_native_draft_claims set confirmed=true where claim_key='${key}'`,
+        `delete from public.buffer_native_draft_claims where claim_key='${key}'`,
+      ]) assert.throws(() => sql(`set role ${role}; ${statement}`), error => /42501/.test(String(error.stderr)), `${role} must lack mutation privileges`);
+    }
+    assert.equal(sql('set role service_role; select count(*) from public.buffer_native_draft_claims'), '1');
+    const writerSql = statement => sql(`set role blindboxai_native_claim_writer; ${statement}`);
     const checkpoint = `select coalesce(observed_post_id,'NULL') || '|' || confirmed::text from public.buffer_native_draft_claims where claim_key='${key}'`;
-    assert.throws(() => serviceSql(`update public.buffer_native_draft_claims set observed_post_id='post_1', confirmed=true where claim_key='${key}'`),
+    assert.throws(() => writerSql(`update public.buffer_native_draft_claims set observed_post_id='post_1', confirmed=true where claim_key='${key}'`),
       error => /native_draft_receipt_checkpoint_required/.test(String(error.stderr)));
     assert.equal(sql(checkpoint), 'NULL|false');
-    serviceSql(`update public.buffer_native_draft_claims set observed_post_id='post_1' where claim_key='${key}'`);
+    writerSql(`update public.buffer_native_draft_claims set observed_post_id='post_1' where claim_key='${key}'`);
     assert.equal(sql(checkpoint), 'post_1|false');
-    serviceSql(`update public.buffer_native_draft_claims set confirmed=true where claim_key='${key}'`);
+    writerSql(`update public.buffer_native_draft_claims set confirmed=true where claim_key='${key}'`);
     assert.equal(sql(checkpoint), 'post_1|true');
   } finally {
     for (const child of clients) if (child.exitCode === null) child.kill();

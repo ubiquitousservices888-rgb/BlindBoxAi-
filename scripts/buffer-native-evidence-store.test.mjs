@@ -4,7 +4,7 @@ import { createNativeEvidenceReader } from '../lib/buffer-native-evidence-store.
 import { BLINDBOXAI_SUPABASE_ORIGIN as url } from '../lib/blindbox-supabase-boundary.mjs';
 const selector = { run: 'rv-0123456789abcdef', destination: 'a'.repeat(24) };
 const row = { run_id: selector.run, destination_id: selector.destination, reviewer_id: 'reviewer-01', payload: '{"version":1}', signature: 'x'.repeat(86), revoked_at: null };
-function fixture(rows = [row], status = 200) {
+function fixture(rows = [row], status = 200, expected = selector) {
   const calls = [];
   const reader = createNativeEvidenceReader({ url, serviceKey: 'disposable', fetchImpl: async (target, req) => {
     calls.push(target);
@@ -14,8 +14,8 @@ function fixture(rows = [row], status = 200) {
     assert.equal(req.cache, 'no-store');
     assert.equal(req.headers.apikey, 'disposable');
     assert.equal(req.headers.Authorization, 'Bearer disposable');
-    assert.equal(target.searchParams.get('run_id'), 'eq.' + selector.run);
-    assert.equal(target.searchParams.get('destination_id'), 'eq.' + selector.destination);
+    assert.equal(target.searchParams.get('run_id'), 'eq.' + expected.run);
+    assert.equal(target.searchParams.get('destination_id'), 'eq.' + expected.destination);
     assert.equal(target.searchParams.get('limit'), '2');
     return new Response(JSON.stringify(rows), { status });
   } });
@@ -43,4 +43,14 @@ test('reject cross-project, invalid selectors, ambiguous rows, wrong identity an
     await assert.rejects(fixture(rows).reader.readEvidence(selector));
   }
   await assert.rejects(fixture([row], 403).reader.readDecision(selector));
+});
+
+test('a second valid run and destination bind both requests and returned evidence', async () => {
+  const second = { run: 'rv-fedcba9876543210', destination: 'b'.repeat(24) };
+  const other = { ...row, run_id: second.run, destination_id: second.destination, reviewer_id: 'reviewer-02', payload: '{"version":2}', signature: 'y'.repeat(86) };
+  const { reader, calls } = fixture([other], 200, second);
+  assert.deepEqual(await reader.readDecision(second), { reviewerId: other.reviewer_id, payload: other.payload, signature: other.signature, revoked: false });
+  assert.deepEqual(await reader.readEvidence(second), { payload: other.payload, signature: other.signature });
+  assert.equal(calls.length, 2);
+  await assert.rejects(fixture([row], 200, second).reader.readEvidence(second));
 });

@@ -1,5 +1,6 @@
 -- Disposable schema candidate, NOT an applied migration.
 -- The primary key is the content-hash/destination claim; never expire or reuse it.
+create role blindboxai_native_claim_writer nologin nosuperuser nocreatedb nocreaterole noinherit nobypassrls;
 create table public.buffer_native_draft_claims (
   claim_key text primary key check (claim_key ~ '^[a-f0-9]{64}$'),
   identity text not null check (identity ~ '^[a-f0-9]{64}$'),
@@ -10,8 +11,15 @@ create table public.buffer_native_draft_claims (
 );
 alter table public.buffer_native_draft_claims enable row level security;
 revoke all on public.buffer_native_draft_claims from public, anon, authenticated, service_role;
+grant usage on schema public to blindboxai_native_claim_writer;
+grant select on public.buffer_native_draft_claims to service_role;
 grant select, insert (claim_key, identity), update (observed_post_id, confirmed)
-  on public.buffer_native_draft_claims to service_role;
+  on public.buffer_native_draft_claims to blindboxai_native_claim_writer;
+create policy native_claim_writer_read on public.buffer_native_draft_claims for select to blindboxai_native_claim_writer using (true);
+create policy native_claim_writer_insert on public.buffer_native_draft_claims for insert to blindboxai_native_claim_writer with check (observed_post_id is null and confirmed = false);
+create policy native_claim_writer_update on public.buffer_native_draft_claims for update to blindboxai_native_claim_writer using (true) with check (true);
+-- The trigger and column grants constrain receipt state transitions. No DELETE
+-- or identity mutation is granted. No role membership or credential is created.
 
 -- Prevent receipt replacement or reopening a confirmed claim even if a caller
 -- accidentally omits the expected-state filters. No client can change identity.
@@ -29,6 +37,6 @@ begin
   end if;
   return new;
 end $$;
-revoke all on function public.buffer_native_draft_immutable() from public, anon, authenticated;
+revoke all on function public.buffer_native_draft_immutable() from public, anon, authenticated, service_role;
 create trigger buffer_native_draft_immutable before update on public.buffer_native_draft_claims
   for each row execute function public.buffer_native_draft_immutable();

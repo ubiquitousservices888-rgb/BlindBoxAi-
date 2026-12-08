@@ -18,9 +18,11 @@ function fixture({ organizations = [{ id: org }], records = channels, errors, st
     assert.equal(url, 'https://api.buffer.com');
     assert.equal(request.redirect, 'error');
     assert.equal(request.headers.Authorization, 'Bearer test-only');
-    assert.match(body.query, /^query /);
-    if (body.query.includes('Channels(')) assert.deepEqual(body.variables, { organizationId: org });
-    return new Response(JSON.stringify({ data: body.query.includes('Organizations') ? { account: { organizations } } : { channels: records }, ...(errors ? { errors } : {}) }), { status });
+    const organizationsQuery = 'query Organizations { account { organizations { id } } }';
+    const channelsQuery = 'query Channels($organizationId: OrganizationId!) { channels(input: { organizationId: $organizationId, filter: { isLocked: false } }) { id service serviceId externalLink isLocked isDisconnected } }';
+    assert.ok([organizationsQuery, channelsQuery].includes(body.query), 'unexpected Buffer operation');
+    assert.deepEqual(body.variables, body.query === organizationsQuery ? {} : { organizationId: org });
+    return new Response(JSON.stringify({ data: body.query === organizationsQuery ? { account: { organizations } } : { channels: records }, ...(errors ? { errors } : {}) }), { status });
   } });
   return { verify, calls };
 }
@@ -45,8 +47,11 @@ test('rejects missing/duplicate organization and provider errors', async () => {
   }
 });
 test('rejects duplicates, wrong platform or identity, locked/disconnected and missing flags', async () => {
-  for (const records of [[], [channels[0], channels[0]], ...[{ service: 'facebook' }, { serviceId: 'wrong' }, { isLocked: true }, { isDisconnected: true }, { isLocked: undefined }].map(patch => [{ ...channels[0], ...patch }])]) {
-    await assert.rejects(fixture({ records }).verify({ destination: yt, channelId: yt }));
+  for (const channel of channels) {
+    const identityMismatch = channel.service === 'youtube' ? { serviceId: 'wrong' } : { externalLink: 'https://tiktok.com/@different' };
+    const patches = [{ service: 'facebook' }, identityMismatch, { isLocked: true }, { isDisconnected: true }, { isLocked: undefined }, { isDisconnected: undefined }];
+    for (const records of [[], [channel, channel], ...patches.map(patch => [{ ...channel, ...patch }])]) {
+      await assert.rejects(fixture({ records }).verify({ destination: channel.id, channelId: channel.id }));
+    }
   }
-  await assert.rejects(fixture({ records: [{ ...channels[1], externalLink: 'https://tiktok.com/@different' }] }).verify({ destination: tt, channelId: tt }));
 });

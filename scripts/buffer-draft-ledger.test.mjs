@@ -6,6 +6,10 @@ import { claimNativeDraft } from '../lib/buffer-draft-claim.mjs';
 
 const url = 'https://lazzdoadoqzrzlarerfx.supabase.co';
 const key = 'a'.repeat(64), identity = 'b'.repeat(64);
+const apiKey = 'sb_publishable_disposable';
+const roleToken = role => ['e30', Buffer.from(JSON.stringify({ role })).toString('base64url'), 'fixture'].join('.');
+const claimWriterToken = roleToken('blindboxai_native_claim_writer');
+const credentials = { apiKey, claimWriterToken };
 function server({ overlapFirstTwoPosts = false } = {}) {
   const rows = new Map();
   const calls = [];
@@ -16,8 +20,8 @@ function server({ overlapFirstTwoPosts = false } = {}) {
     assert.equal(target.origin, url);
     assert.equal(target.pathname, '/rest/v1/buffer_native_draft_claims');
     const headers = new Headers(init.headers);
-    assert.equal(headers.get('apikey'), 'test-only');
-    assert.equal(headers.get('authorization'), 'Bearer test-only');
+    assert.equal(headers.get('apikey'), apiKey);
+    assert.equal(headers.get('authorization'), 'Bearer ' + claimWriterToken);
     assert.equal(headers.get('content-type'), 'application/json');
     assert.equal(init.redirect, 'error');
     calls.push(init.method);
@@ -68,7 +72,7 @@ function server({ overlapFirstTwoPosts = false } = {}) {
     Object.assign(row, next);
     return reply([row]);
   };
-  return { rows, calls, fetchImpl, arrivals: () => arrivals, adapter: () => createBufferDraftLedger({ url, serviceKey: 'test-only', fetchImpl }) };
+  return { rows, calls, fetchImpl, arrivals: () => arrivals, adapter: () => createBufferDraftLedger({ url, ...credentials, fetchImpl }) };
 }
 
 test('separate adapters share one claim; receipt cannot be overwritten or confirmed under wrong identity', async () => {
@@ -124,7 +128,7 @@ test('lost Buffer response leaves persistent claim across adapter replacement', 
 test('mock ledger rejects wrong endpoint and missing or incorrect authentication before mutation', async () => {
   const s = server();
   const endpoint = '/rest/v1/buffer_native_draft_claims';
-  const validHeaders = { apikey: 'test-only', Authorization: 'Bearer test-only', 'Content-Type': 'application/json' };
+  const validHeaders = { apikey: apiKey, Authorization: 'Bearer ' + claimWriterToken, 'Content-Type': 'application/json' };
   const cases = [
     ['/', validHeaders],
     ['/rest/v1/other', validHeaders],
@@ -158,7 +162,7 @@ test('mock ledger enforces immutable fields and receipt-before-confirmation with
     target.searchParams.set('confirmed', 'eq.false');
     return s.fetchImpl(target, {
       method: 'PATCH', redirect: 'error',
-      headers: { apikey: 'test-only', Authorization: 'Bearer test-only',
+      headers: { apikey: apiKey, Authorization: 'Bearer ' + claimWriterToken,
         'Content-Type': 'application/json', Prefer: 'return=representation' },
       body: JSON.stringify(body),
     });
@@ -193,13 +197,27 @@ test('mock ledger enforces immutable fields and receipt-before-confirmation with
 
 test('reject wrong project, unsafe IDs and malformed server responses', async () => {
   const s = server();
-  assert.throws(() => createBufferDraftLedger({ url: 'https://other.supabase.co', serviceKey: 'test-only' }), /dedicated/);
-  assert.throws(() => createBufferDraftLedger({ url, serviceKey: '' }), /credential/);
+  assert.throws(() => createBufferDraftLedger({ url: 'https://other.supabase.co', ...credentials }), /dedicated/);
+  assert.throws(() => createBufferDraftLedger({ url, ...credentials, claimWriterToken: '' }), /credential/);
   await assert.rejects(s.adapter().claim({ key: 'bad', identity }), /identity/);
   await assert.rejects(s.adapter().observe({ key, identity, id: 'p),or(' }), /identity/);
   assert.deepEqual(s.calls, []);
-  const a = createBufferDraftLedger({ url, serviceKey: 'test-only', fetchImpl: async () => Response.json([{}, {}]) });
+  const a = createBufferDraftLedger({ url, ...credentials, fetchImpl: async () => Response.json([{}, {}]) });
   await assert.rejects(a.claim({ key, identity }), /Ambiguous/);
-  const b = createBufferDraftLedger({ url, serviceKey: 'test-only', fetchImpl: async () => new Response('denied', { status: 403 }) });
+  const b = createBufferDraftLedger({ url, ...credentials, fetchImpl: async () => new Response('denied', { status: 403 }) });
   await assert.rejects(b.claim({ key, identity }), /HTTP 403/);
+});
+
+test('ledger refuses shared service-role or anonymous bearer credentials before network', () => {
+  const fetchImpl = () => assert.fail('invalid credentials must never reach the Data API');
+  for (const patch of [
+    { claimWriterToken: roleToken('service_role') },
+    { claimWriterToken: roleToken('anon') },
+    { claimWriterToken: 'not-a-jwt' },
+    { apiKey: roleToken('service_role') },
+    { apiKey: 'sb_secret_disposable' },
+    { apiKey: claimWriterToken },
+  ]) assert.throws(() => createBufferDraftLedger({ url, ...credentials, ...patch, fetchImpl }), /credential/);
+  assert.throws(() => createBufferDraftLedger({ url, serviceKey: roleToken('service_role'), fetchImpl }), /credential/);
+  assert.doesNotThrow(() => createBufferDraftLedger({ url, ...credentials, fetchImpl }));
 });

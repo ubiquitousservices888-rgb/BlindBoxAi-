@@ -2,6 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createNativeDraftTransport } from '../lib/buffer-native-draft-transport.mjs';
 const youtubeId = 'a'.repeat(24), tiktokId = 'b'.repeat(24);
+// Independently pinned documents, not imports from the implementation under test.
+const expectedCreate = 'mutation CreateNativeDraft($input: CreatePostInput!) { createPost(input: $input) { ... on PostActionSuccess { post { id status text channelId } } ... on MutationError { message } } }';
+const expectedRead = 'query ReadNativeDraft($postId: PostId!) { post(input: { id: $postId }) { id status text channelId channelService dueAt sentAt externalLink sharedNow shareMode schedulingType assets { type status source mimeType } metadata { __typename ... on YoutubePostMetadata { title category { categoryId } madeForKids isAiGenerated privacy type } ... on TiktokPostMetadata { isAiGenerated } } } }';
 const source = 'https://lazzdoadoqzrzlarerfx.supabase.co/storage/v1/object/public/blindboxai-review-videos/media/review/test.mp4';
 function fixture(service = 'youtube') {
   const channelId = service === 'youtube' ? youtubeId : tiktokId;
@@ -11,7 +14,9 @@ function fixture(service = 'youtube') {
   const transport = createNativeDraftTransport({ token: 'disposable', youtubeId, tiktokId, fetchImpl: async (url, init) => {
     assert.equal(url, 'https://api.buffer.com'); assert.equal(init.method, 'POST'); assert.equal(init.redirect, 'error'); assert.equal(init.cache, 'no-store'); assert.equal(init.headers.Authorization, 'Bearer disposable');
     const request = JSON.parse(init.body); calls.push(request);
-    return Response.json(request.query.startsWith('mutation') ? { data: { createPost: { post: { id: post.id, status: post.status, text: post.text, channelId } } } } : { data: { post } });
+    assert.ok([expectedCreate, expectedRead].includes(request.query), 'unexpected Buffer operation');
+    assert.deepEqual(request.variables, request.query === expectedCreate ? { input } : { postId: post.id });
+    return Response.json(request.query === expectedCreate ? { data: { createPost: { post: { id: post.id, status: post.status, text: post.text, channelId } } } } : { data: { post } });
   } });
   const verify = () => transport.verify({ id: post.id, input, mediaUrl: source, expectedStatus: 'draft' });
   return { input, post, calls, transport, verify };
@@ -25,9 +30,9 @@ test('real GraphQL request shapes are draft-only and readback verifies each prim
     assert.equal((await transport.send(input)).data.createPost.post.id, 'draft-1');
     assert.equal(await verify(), true);
     assert.deepEqual(calls[0].variables, { input });
-    assert.match(calls[0].query, /^mutation CreateNativeDraft/);
+    assert.equal(calls[0].query, expectedCreate);
     assert.deepEqual(calls[1].variables, { postId: 'draft-1' });
-    assert.match(calls[1].query, /^query ReadNativeDraft/);
+    assert.equal(calls[1].query, expectedRead);
   }
 });
 test('invalid schedule, channel, media or unreviewed metadata fails before transport', async () => {
@@ -38,5 +43,9 @@ test('invalid schedule, channel, media or unreviewed metadata fails before trans
 test('readback rejects scheduled, sent, transformed or incomplete media and changed disclosure metadata', async () => {
   const cases = [{status:'sent'}, {dueAt:'tomorrow'}, {schedulingType:'automatic'}, {channelService:'tiktok'}, {sharedNow:true}, {assets:[{type:'video',status:'processing',source,mimeType:'video/mp4'}]}, {assets:[{type:'video',status:'ready',source:'https://other.example/transcoded.mp4',mimeType:'video/mp4'}]}, {assets:[]}, {text:'changed'}];
   for (const patch of cases) { const f=fixture(); Object.assign(f.post,patch); assert.equal(await f.verify(),false); assert.equal(f.calls.length,1); }
-  for (const patch of [{isAiGenerated:false},{madeForKids:true},{privacy:'private'},{title:'changed'},{category:{categoryId:'28'}}]) { const f=fixture(); Object.assign(f.post.metadata,patch); assert.equal(await f.verify(),false); }
+  for (const service of ['youtube', 'tiktok']) {
+    const f = fixture(service); f.post.metadata.isAiGenerated = false; assert.equal(await f.verify(), false);
+    assert.equal(f.calls.length, 1);
+  }
+  for (const patch of [{madeForKids:true},{privacy:'private'},{title:'changed'},{category:{categoryId:'28'}}]) { const f=fixture(); Object.assign(f.post.metadata,patch); assert.equal(await f.verify(),false); }
 });

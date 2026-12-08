@@ -308,3 +308,29 @@ test('P1: fail closed before fetch or claim on missing rights, attribution, disc
   await assert.rejects(claimNativeDraft(args), /verifiers required/);
   assert.deepEqual(events, []);
 });
+
+test('trusted verifiers and Buffer transport receive the exact immutable evidence on both authorization passes', async () => {
+  const { args, receipt, events } = fixture();
+  const expectedInput = structuredClone(args.reviewedInput);
+  const expectedChannel = { destination: args.destination, channelId: args.destination };
+  const expectedEvidence = { run: args.run, mediaSha: args.mediaSha, destination: args.destination, service: 'youtube', organizationId: 'approved-org', reviewedInput: expectedInput };
+  const binding = args.verifyChannelBinding, provenance = args.verifyContentProvenance;
+  let channelCalls = 0, proofCalls = 0;
+  args.verifyChannelBinding = async actual => { assert.deepEqual(actual, expectedChannel); channelCalls++; return binding(actual); };
+  args.verifyContentProvenance = async actual => {
+    assert.deepEqual(actual, expectedEvidence);
+    proofCalls++;
+    const result = await provenance(actual);
+    // Mutating a callback's defensive copy must not rewrite the reviewed input.
+    actual.reviewedInput.text = 'mutated by disposable verifier';
+    return result;
+  };
+  args.send = async actual => {
+    assert.equal(channelCalls, 2); assert.equal(proofCalls, 2);
+    assert.deepEqual(actual, expectedInput);
+    events.push('send'); return receipt;
+  };
+  assert.deepEqual(await claimNativeDraft(args), { state: 'AWAITING_OWNER', id: 'p1', published: false });
+  assert.deepEqual(args.reviewedInput, expectedInput);
+  assert.equal(channelCalls, 2); assert.equal(proofCalls, 2);
+});
