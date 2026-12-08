@@ -11,7 +11,8 @@ test('native draft ledger SQL enforces atomic insert, role separation and immuta
     await db.exec('create role anon; create role authenticated; create role service_role bypassrls;');
     const migration = await readFile(new URL('../supabase/migrations/20261204040459_buffer_native_draft_claims.sql', import.meta.url));
     const fixture = await readFile(new URL('../tests/fixtures/buffer-native-draft-ledger.sql', import.meta.url));
-    assert.deepEqual(migration, fixture, 'migration must match the reviewed SQL bytes');
+    const evidence = await readFile(new URL('../tests/fixtures/buffer-native-evidence-store.sql', import.meta.url));
+    assert.deepEqual(migration, Buffer.concat([fixture, Buffer.from('\n'), evidence]), 'migration must match both reviewed SQL fixtures byte for byte');
     await db.exec(migration.toString('utf8'));
     await db.exec('set role service_role');
     const claim = 'insert into public.buffer_native_draft_claims (claim_key,identity) values ($1,$2) on conflict (claim_key) do nothing returning claim_key';
