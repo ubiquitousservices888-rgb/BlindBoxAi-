@@ -57,11 +57,14 @@ function egressFixture() {
   const input = { channelId: destination, text: 'Reviewed caption', saveToDraft: true, needsApproval: false, mode: 'addToQueue', schedulingType: 'notification', assets: [{ video: { url: videoUrl } }] };
   const events = [];
   const rows = new Map();
-  const ledger = createBufferDraftLedger({ url: 'https://lazzdoadoqzrzlarerfx.supabase.co', serviceKey: 'disposable-key', fetchImpl: async (target, init) => {
+  // Synthetic credentials for the in-memory test double only; no real key or network.
+  const apiKey = 'sb_publishable_disposable';
+  const claimWriterToken = ['e30', Buffer.from(JSON.stringify({ role: 'blindboxai_native_claim_writer' })).toString('base64url'), 'fixture'].join('.');
+  const ledger = createBufferDraftLedger({ url: 'https://lazzdoadoqzrzlarerfx.supabase.co', apiKey, claimWriterToken, fetchImpl: async (target, init) => {
     assert.equal(target.origin, 'https://lazzdoadoqzrzlarerfx.supabase.co');
     assert.equal(target.pathname, '/rest/v1/buffer_native_draft_claims');
-    assert.equal(init.headers.Authorization, 'Bearer disposable-key');
-    assert.equal(init.headers.apikey, 'disposable-key');
+    assert.equal(init.headers.Authorization, 'Bearer ' + claimWriterToken);
+    assert.equal(init.headers.apikey, apiKey);
     assert.equal(init.redirect, 'error');
     events.push(init.method);
     const key = target.searchParams.get('claim_key')?.slice(3);
