@@ -32,3 +32,64 @@ end $$;
 revoke all on function public.buffer_native_draft_immutable() from public, anon, authenticated;
 create trigger buffer_native_draft_immutable before update on public.buffer_native_draft_claims
   for each row execute function public.buffer_native_draft_immutable();
+
+-- Disposable schema candidate only; not a deployed migration.
+-- Separate database writers are NOLOGIN until a governed deployment assigns
+-- dedicated credentials. The existing publisher service_role can only read.
+create role blindboxai_native_review_writer nologin;
+create role blindboxai_native_clearance_writer nologin;
+
+create table public.buffer_native_review_decisions (
+  run_id text not null check (run_id ~ '^rv-[a-f0-9]{16}$'),
+  destination_id text not null check (destination_id ~ '^[a-f0-9]{24}$'),
+  reviewer_id text not null check (reviewer_id ~ '^[A-Za-z0-9._:/-]{8,240}$'),
+  payload text not null check (octet_length(payload) between 1 and 65536),
+  signature text not null check (signature ~ '^[A-Za-z0-9_-]{86}$'),
+  created_at timestamptz not null default now(),
+  revoked_at timestamptz,
+  primary key (run_id, destination_id),
+  check (revoked_at is null or revoked_at >= created_at)
+);
+create table public.buffer_native_clearances (
+  run_id text not null,
+  destination_id text not null,
+  payload text not null check (octet_length(payload) between 1 and 65536),
+  signature text not null check (signature ~ '^[A-Za-z0-9_-]{86}$'),
+  created_at timestamptz not null default now(),
+  primary key (run_id, destination_id),
+  foreign key (run_id, destination_id) references public.buffer_native_review_decisions (run_id, destination_id)
+);
+alter table public.buffer_native_review_decisions enable row level security;
+alter table public.buffer_native_clearances enable row level security;
+revoke all on public.buffer_native_review_decisions, public.buffer_native_clearances from public, anon, authenticated, service_role;
+grant usage on schema public to blindboxai_native_review_writer, blindboxai_native_clearance_writer;
+grant select on public.buffer_native_review_decisions, public.buffer_native_clearances to service_role;
+grant select, insert (run_id,destination_id,reviewer_id,payload,signature), update (revoked_at) on public.buffer_native_review_decisions to blindboxai_native_review_writer;
+grant select on public.buffer_native_review_decisions to blindboxai_native_clearance_writer;
+grant select, insert (run_id,destination_id,payload,signature) on public.buffer_native_clearances to blindboxai_native_clearance_writer;
+create policy native_review_writer_read on public.buffer_native_review_decisions for select to blindboxai_native_review_writer using (true);
+create policy native_review_writer_insert on public.buffer_native_review_decisions for insert to blindboxai_native_review_writer with check (revoked_at is null);
+create policy native_review_writer_revoke on public.buffer_native_review_decisions for update to blindboxai_native_review_writer using (revoked_at is null) with check (revoked_at is not null);
+create policy native_issuer_read_decision on public.buffer_native_review_decisions for select to blindboxai_native_clearance_writer using (true);
+create policy native_issuer_read_clearance on public.buffer_native_clearances for select to blindboxai_native_clearance_writer using (true);
+create policy native_issuer_insert_clearance on public.buffer_native_clearances for insert to blindboxai_native_clearance_writer with check (
+  exists (select 1 from public.buffer_native_review_decisions d where d.run_id = buffer_native_clearances.run_id and d.destination_id = buffer_native_clearances.destination_id and d.revoked_at is null)
+);
+-- Review decisions and issued envelopes are immutable. Revocation is monotonic;
+-- a revoked run cannot be automatically reopened. The verifier still checks
+-- live revocation immediately before every send, even if a clearance exists.
+create function public.buffer_native_review_monotonic() returns trigger
+language plpgsql security invoker set search_path = pg_catalog as $$
+begin
+  if new.run_id is distinct from old.run_id or new.destination_id is distinct from old.destination_id
+     or new.reviewer_id is distinct from old.reviewer_id or new.payload is distinct from old.payload
+     or new.signature is distinct from old.signature or new.created_at is distinct from old.created_at
+     or old.revoked_at is not null or new.revoked_at is null then
+    raise exception 'immutable_native_review_decision';
+  end if;
+  new.revoked_at := clock_timestamp();
+  return new;
+end $$;
+revoke all on function public.buffer_native_review_monotonic() from public, anon, authenticated, service_role;
+create trigger buffer_native_review_monotonic before update on public.buffer_native_review_decisions
+  for each row execute function public.buffer_native_review_monotonic();
