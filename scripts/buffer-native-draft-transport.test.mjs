@@ -19,7 +19,9 @@ function fixture(service = 'youtube') {
 test('real GraphQL request shapes are draft-only and readback verifies each primary service', async () => {
   for (const service of ['youtube','tiktok']) {
     const { input, calls, transport, verify } = fixture(service);
-    assert.deepEqual(Object.keys(transport).sort(), ['send','verify']);
+    assert.deepEqual(Object.keys(transport).sort(), ['send','validate','verify']);
+    assert.equal(transport.validate(input), true);
+    assert.equal(calls.length, 0);
     assert.equal((await transport.send(input)).data.createPost.post.id, 'draft-1');
     assert.equal(await verify(), true);
     assert.deepEqual(calls[0].variables, { input });
