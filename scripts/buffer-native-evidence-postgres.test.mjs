@@ -28,7 +28,7 @@ test('native evidence storage enforces separate writers and monotonic revocation
     run('pg_ctl', ['-D', data, '-l', join(root, 'postgres.log'), '-o', `-k ${socket} -c listen_addresses='' -p 5432`, '-w', 'start']);
     started = true;
     sql('create role anon; create role authenticated; create role service_role bypassrls;');
-    run('psql', [...flags, '-f', fileURLToPath(new URL('../tests/fixtures/buffer-native-evidence-store.sql', import.meta.url))]);
+    run('psql', [...flags, '-f', fileURLToPath(new URL('../supabase/migrations/20261204040459_buffer_native_draft_claims.sql', import.meta.url))]);
     for (const role of ['anon', 'authenticated']) for (const table of [decisionTable, clearanceTable]) {
       denied(role, `select * from ${table}`);
       denied(role, `delete from ${table}`);
