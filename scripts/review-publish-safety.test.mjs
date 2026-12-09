@@ -394,7 +394,7 @@ test("publisher serializes both channels and skips any channel already verified 
 
 test("queue edge function keeps one lease across channels and reopens failures for retry", () => {
   const source = fs.readFileSync(new URL("../supabase/functions/review-video-queue/index.ts", import.meta.url), "utf8");
-  assert.match(source, /["]record_channel["]/);
+  assert.match(source, /\["approve", "claim", "repair_title", "record_submission", "record_channel", "release", "complete"\]\.includes\(action\)[\s\S]*?410/);
   assert.match(source, /published_channels/);
   assert.match(source, /buffer_post_ids/);
   assert.match(source, /status: "publishing"/);
@@ -426,7 +426,7 @@ test("channel-aware queue claim skips rows that already completed the requested 
   assert.match(source, /published_channels/);
   assert.match(source, /includes\(channel\)/);
   assert.match(source, /peek\(req, body\)/);
-  assert.match(source, /["]claim["]/);
+  assert.match(source, /\["approve", "claim", "repair_title", "record_submission", "record_channel", "release", "complete"\]\.includes\(action\)[\s\S]*?410/);
 });
 
 test("channel selector supports one channel or serialized all while preserving the full completion target", () => {
@@ -460,7 +460,7 @@ test("legacy queue titles are repaired only while holding the exact publishing l
   assert.match(repairBody, /isPublicVideoTitle\(title\)/);
   assert.match(repairBody, /\.eq\("status", "publishing"\)/);
   assert.match(repairBody, /\.eq\("publishing_at", leaseToken\)/);
-  assert.match(queue, /["]repair_title["]/);
+  assert.match(queue, /\["approve", "claim", "repair_title", "record_submission", "record_channel", "release", "complete"\]\.includes\(action\)[\s\S]*?410/);
   assert.match(publisher, /TITLE_REPAIR_PENDING/);
   assert.match(publisher, /\["PUBLIC_VERIFICATION_PENDING", "TITLE_REPAIR_PENDING"\]/);
 });
@@ -469,7 +469,7 @@ test("queue stores only channel records with verified public URLs", () => {
   const source = fs.readFileSync(new URL("../supabase/functions/review-video-queue/index.ts", import.meta.url), "utf8");
   assert.match(source, /safePublicUrl\(channel, body\?\.publicUrl\)/);
   assert.match(source, /public_urls/);
-  assert.match(source, /["]release["]/);
+  assert.match(source, /\["approve", "claim", "repair_title", "record_submission", "record_channel", "release", "complete"\]\.includes\(action\)[\s\S]*?410/);
 
   const migration = fs.readFileSync(
     new URL("../supabase/migrations/20260922141500_review_video_public_urls.sql", import.meta.url),
@@ -648,22 +648,19 @@ test("publisher rejects an empty configured channel set before claiming", () => 
 });
 
 
-test("canonical queue publishing keeps the social-production environment gate", () => {
+test("legacy workflow remains retired and the feed is read-only", () => {
   const queue = fs.readFileSync(new URL("../supabase/functions/review-video-queue/index.ts", import.meta.url), "utf8");
   const feed = fs.readFileSync(new URL("../supabase/functions/published-video-feed/index.ts", import.meta.url), "utf8");
   const workflow = fs.readFileSync(new URL("../.github/workflows/publish-approved-reviews.yml", import.meta.url), "utf8");
   assert.match(queue, /OWNER_GATED_SUBJECT/);
   assert.match(queue, /hasOwnerGate/);
-  assert.match(feed, /OWNER_GATED_SUBJECT/);
-  assert.match(feed, /hasOwnerGate/);
+  assert.match(feed, /req\.method === "POST".*410/);
   assert.match(workflow, /environment:\s*\n\s*name:\s*social-production/);
   assert.match(workflow, /group:\s*publish-approved-review-videos-\$\{\{ inputs\.research_run_id \}\}/);
   const queueAuthStart = queue.indexOf("async function githubAuthorized");
   const queueAuthEnd = queue.indexOf("async function stage", queueAuthStart);
-  const feedAuthStart = feed.indexOf("async function authorized");
-  const feedAuthEnd = feed.indexOf("Deno.serve", feedAuthStart);
   assert.match(queue.slice(queueAuthStart, queueAuthEnd), /hasOwnerGate/);
-  assert.match(feed.slice(feedAuthStart, feedAuthEnd), /hasOwnerGate/);
+  assert.match(workflow, /^  publish-approved:\n    if: \$\{\{ false \}\}/m);
 });
 
 test("queue approval is idempotent for the exact already-approved video", () => {

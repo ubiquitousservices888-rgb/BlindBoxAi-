@@ -101,6 +101,9 @@ test("dashboard preserves preview and legacy history while handing off an exact 
   assert.match(queueRoute, /searchParams\.get\("include"\) === "approved"/);
   assert.match(queueRoute, /reviewCaptionPreview\(item\)/);
   assert.match(dashboard, /Historical approvals/);
+  assert.match(dashboard, /approvedNotPublished = reviewQueue\s*\.filter\(\(item\) => item\?\.status === "approved"/);
+  assert.match(dashboard, /approvedNotPublished\.map\(\(item\) => \([\s\S]*?<CaptionPreview preview=\{item\.captionPreview\}/);
+  assert.match(dashboard, /Captions below are current previews/);
   assert.match(dashboard, /Affiliate page: \{entry\.landing\}/);
   assert.match(dashboard, /fetch\("\/api\/owner\/review-queue\?include=approved"/);
   assert.match(dashboard, /JSON\.stringify\(\{ run: item\.researchRunId, service \}\)/);

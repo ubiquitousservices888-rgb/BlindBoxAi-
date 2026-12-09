@@ -35,7 +35,8 @@ export default function DashboardClient() {
   const [reviewQueueError, setReviewQueueError] = useState("");
   const [watchingReviewUrl, setWatchingReviewUrl] = useState("");
   const [reviewPlayback, setReviewPlayback] = useState({ videoUrl: "", status: "not_started", message: "" });
-  const [drafts, setDrafts] = useState(() => new Set());
+  const [drafts, setDrafts] = useState(() => new Map());
+  const ownerSession = useRef(0);
   const [drafting, setDrafting] = useState("");
   const [deletingReviewId, setDeletingReviewId] = useState("");
   const [epnBusy, setEpnBusy] = useState(false);
@@ -64,6 +65,10 @@ export default function DashboardClient() {
           snapshotRef.current = null;
           seen.current = new Set();
           setSnapshot(null);
+          ownerSession.current++;
+          setDrafts(new Map());
+          setDrafting("");
+          setReviewMessage("");
           setActiveCode("");
         }
         throw new Error(response.status === 401 ? "Invalid owner code." : "Dashboard unavailable.");
@@ -135,6 +140,10 @@ export default function DashboardClient() {
     seen.current = new Set();
     const loaded = await load(token, false);
     if (loaded) {
+      ownerSession.current++;
+      setDrafts(new Map());
+      setDrafting("");
+      setReviewMessage("");
       setActiveCode(token);
       await loadReviewQueue(token);
     }
@@ -178,6 +187,7 @@ export default function DashboardClient() {
         reviewPlayback.videoUrl !== item.mediaUrl || reviewPlayback.status !== "watched" ||
         !item.captionPreview.some((entry) => entry.channel === service && entry.ok)) return;
     const key = item.researchRunId + "/" + service;
+    const session = ownerSession.current;
     setDrafting(key);
     setError("");
     setReviewMessage("");
@@ -189,15 +199,16 @@ export default function DashboardClient() {
         body: JSON.stringify({ run: item.researchRunId, service }),
       });
       const data = await response.json();
-      if (!response.ok || data.state !== "AWAITING_OWNER" || data.published !== false) {
+      if (session !== ownerSession.current) return;
+      if (!response.ok || data.state !== "AWAITING_OWNER" || data.published !== false || !/^[A-Za-z0-9_-]{1,200}$/.test(data.id ?? "")) {
         throw new Error(data.id ? `${data.error} Draft ID: ${data.id}` : data.error || "Unable to verify draft.");
       }
-      setDrafts((previous) => new Set([...previous, key]));
+      setDrafts((previous) => new Map(previous).set(key, data.id));
       setReviewMessage("Draft verified. Review the draft and release it in Buffer.");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to verify draft.");
+      if (session === ownerSession.current) setError(cause instanceof Error ? cause.message : "Unable to verify draft.");
     } finally {
-      setDrafting("");
+      if (session === ownerSession.current) setDrafting("");
     }
   }
 
@@ -328,7 +339,7 @@ export default function DashboardClient() {
                   const captionReady = item.captionPreview.some((entry) => entry.channel === service && entry.ok);
                   return <button key={service} type="button" onClick={() => requestNativeDraft(item, service)}
                     disabled={!playbackPassed || !captionReady || Boolean(drafting) || Boolean(deletingReviewId) || busy || drafts.has(key)}>
-                    {drafts.has(key) ? `${label} draft verified` : drafting === key ? `Checking ${label} draft…` : `Send ${label} draft to Buffer`}
+                    {drafts.has(key) ? `${label} draft verified · ${drafts.get(key)}` : drafting === key ? `Checking ${label} draft…` : `Send ${label} draft to Buffer`}
                   </button>;
                 })}
                 <button type="button" onClick={() => deleteReviewVideo(item)} disabled={Boolean(drafting) || Boolean(deletingReviewId) || busy} style={{ padding: "11px 15px", border: "1px solid #b91c1c", borderRadius: 9, background: deletingReviewId === item.researchRunId ? "#64748b" : "#b91c1c", color: "white", fontWeight: 800 }}>
@@ -347,7 +358,7 @@ export default function DashboardClient() {
                     onLoadedMetadata={(event) => reviewMetadata(item.mediaUrl, event, item.durationSeconds)}
                     onCanPlay={() => setReviewPlayback((previous) => previous.videoUrl === item.mediaUrl && previous.status === "metadata_ready" ? { ...previous, status: "playable" } : previous)}
                     onEnded={() => setReviewPlayback((previous) => previous.videoUrl === item.mediaUrl && previous.status === "playable" ? { ...previous, status: "watched" } : previous)}
-                    onError={() => setReviewPlayback({ videoUrl: item.mediaUrl, status: "failed", message: "This video could not play. Approval blocked." })}
+                    onError={() => setReviewPlayback({ videoUrl: item.mediaUrl, status: "failed", message: "This video could not play. Draft handoff is blocked." })}
                     style={{ width: "100%", marginTop: 12, borderRadius: 10, background: "black" }}
                   />
                   <p role="status" style={{ fontWeight: 700 }}>{reviewPlayback.videoUrl === item.mediaUrl ? (reviewPlayback.status === "watched" ? "Playback finished." : reviewPlayback.message || "Playback: " + reviewPlayback.status) : "Open the video to verify playback."}</p>
@@ -360,6 +371,7 @@ export default function DashboardClient() {
 
       <div style={{ marginTop: 24, display: "grid", gap: 12 }}>
         <h3 style={{ marginBottom: 0 }}>Historical approvals ({approvedNotPublished.length})</h3>
+        <p>Captions below are current previews for these legacy rows. Publication receipts are tracked separately.</p>
         {approvedNotPublished.map((item) => (
           <article key={item.pathname}>
             <strong>{item.title || item.researchRunId}</strong>

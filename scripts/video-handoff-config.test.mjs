@@ -195,7 +195,7 @@ test("review storage broker keeps deletion owner-only and malformed requests fai
 });
 
 test("protected autonomous publisher is explicitly trusted and Edge Functions deploy from reviewed main", () => {
-  for (const source of [reviewQueueFunction, publishedFeedFunction]) {
+  for (const source of [reviewQueueFunction]) {
     assert.match(source, /autonomous-video\.yml@refs\/heads\/main/);
     assert.match(source, /hair-salon-owner-approval\.yml@refs\/heads\/main/);
     assert.match(source, /payload\.event_name !== "workflow_dispatch"/);
@@ -203,6 +203,8 @@ test("protected autonomous publisher is explicitly trusted and Edge Functions de
     assert.match(source, /refs\/heads\/main/);
   }
   assert.match(publishingGateDeployWorkflow, /push:\s*\n\s*branches: \[main\]/);
+  assert.match(publishedFeedFunction, /req\.method === "POST".*410/);
+  assert.doesNotMatch(publishedFeedFunction, /handlePublish|\.upsert\(|\.update\(/);
   assert.match(publishingGateDeployWorkflow, /SUPABASE_ACCESS_TOKEN/);
   assert.match(publishingGateDeployWorkflow, /supabase@2\.117\.0 functions deploy blindbox-video-upload/);
   assert.match(publishingGateDeployWorkflow, /supabase@2\.117\.0 functions deploy review-video-queue/);

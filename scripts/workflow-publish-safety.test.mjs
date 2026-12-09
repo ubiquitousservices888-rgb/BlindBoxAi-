@@ -93,7 +93,7 @@ test("Hair Salon one-approval workflow is main-only, immutable, Supabase-backed,
 
   assert.match(text, /push:\s*\n\s+branches:\s*\[main\]/);
   assert.doesNotMatch(text, /^\s{2}workflow_dispatch:\s*$/m);
-  assert.match(text, /prepare:[\s\S]*?if: \$\{\{ false \}\}/);
+  assert.match(text, /^  prepare:\n(?:    [^\n]+\n)*?    if: \$\{\{ false \}\}/m);
   assert.match(text, /publish-after-owner-approval:\s*\n\s*if: \$\{\{ false \}\}/);
   assert.equal(
     (text.match(/^\s{10}ref:\s*\$\{\{ github\.sha \}\}\s*$/gm) || []).length,
@@ -121,4 +121,8 @@ test("Hair Salon one-approval workflow is main-only, immutable, Supabase-backed,
   assert.match(text, /environment:\s*\n\s*name:\s*social-production/);
   assert.match(text, /VIDEO_CHANNELS:\s*youtube,tiktok/);
   assert.match(text, /YOUTUBE_AUDIENCE:\s*not_made_for_kids/);
+});
+
+test("autonomous affiliate publishing cannot acquire its protected write job", () => {
+  assert.match(source("autonomous-affiliate-loop.yml"), /^  publish:\n(?:    [^\n]+\n)*?    if: \$\{\{ false \}\}/m);
 });

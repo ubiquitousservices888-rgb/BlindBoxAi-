@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { createProductionRetirementFence, handoffProductionDraft } from '../lib/buffer-native-production.mjs';
+import { collectPaginatedRows, REVIEW_QUEUE_OVERFLOW_ERROR } from '../supabase/functions/_shared/review-queue-pagination.mjs';
 import { buildReviewCaption } from '../lib/review-caption.mjs';
 import { POST as nativeDraft } from '../app/api/owner/native-buffer-draft/route.js';
 import { POST as retiredApproval } from '../app/api/owner/approve-review/route.js';
@@ -45,6 +46,7 @@ test('native writer requires signed retirement of each legacy surface and verifi
 
 test('preview deployments and retired owner routes cannot dispatch', async () => {
   await assert.rejects(handoffProductionDraft({}, { VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'main' }), /production main/);
+  await assert.rejects(handoffProductionDraft({}, { VERCEL_ENV: 'production', VERCEL_GIT_COMMIT_REF: 'main' }), /activation is disabled/);
   assert.equal(retiredApproval().status, 410);
   assert.equal(retiredBlueVerify().status, 410);
 });
@@ -54,13 +56,14 @@ test('legacy CLI entry points fail even with previous publication opt-ins', () =
     ['scripts/publish-approved-review-queue.mjs'],
     ['scripts/publish-reviewed-upload.mjs'],
     ['scripts/video-pipeline.mjs', 'publish'],
+    ['scripts/daily-product-pipeline.mjs', 'publish'],
   ]) {
     const result = spawnSync(process.execPath, args, {
       cwd: new URL('..', import.meta.url), encoding: 'utf8',
       env: { DRY_RUN: 'false', ALLOW_MANUAL_VIDEO_PUBLISH: 'true' },
     });
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /Legacy video publishing retired/);
+    assert.match(result.stderr, /Legacy (?:video|Buffer image) publishing retired/);
   }
 });
 
@@ -109,6 +112,7 @@ test('owner route reaches the existing production runtime and confirms one draft
   };
   const fixtureEnv = {
     OWNER_CONTROL_CODE: 'disposable-owner', EVIDENCE_UPLOAD_CODE: 'disposable-upload',
+    BLINDBOX_NATIVE_DRAFTS_ENABLED: 'true',
     VERCEL_ENV: 'production', VERCEL_GIT_COMMIT_REF: 'main', VERCEL_GIT_COMMIT_SHA: revision,
     BLINDBOX_NATIVE_RETIREMENT_PROOF: envelope({ issuedAt, expiresAt }),
     BLINDBOX_NATIVE_RETIREMENT_PUBLIC_KEY: pem(publicKey), BLINDBOX_NATIVE_ACTIONS_READ_TOKEN: 'fixture-read',
@@ -131,7 +135,7 @@ test('owner route reaches the existing production runtime and confirms one draft
   const workflows = {
     357788361: 'publish-approved-reviews.yml', 350417525: 'manual-reviewed-video.yml',
     374487688: 'hair-salon-owner-approval.yml', 330594288: 'autonomous-video.yml',
-    369965348: 'owner-blue-live-verify-once.yml',
+    369965348: 'owner-blue-live-verify-once.yml', 341546643: 'autonomous-affiliate-loop.yml',
   };
   let ledger, creates = 0, activeWorkflow = false, activeEdge = false, wrongRevision = false, requests = 0;
   t.mock.method(globalThis, 'fetch', async (target, options) => {
@@ -208,7 +212,9 @@ test('owner route reaches the existing production runtime and confirms one draft
   assert.equal(response.status, 201, await response.clone().text());
   assert.deepEqual(await response.json(), { state: 'AWAITING_OWNER', id: 'fixture-draft', published: false });
   assert.equal(ledger.confirmed, true);
-  assert.equal((await nativeDraft(request(fixtureEnv.OWNER_CONTROL_CODE))).status, 409);
+  const reconciliation = await nativeDraft(request(fixtureEnv.OWNER_CONTROL_CODE));
+  assert.equal(reconciliation.status, 409);
+  assert.equal((await reconciliation.json()).id, 'fixture-draft');
   wrongRevision = true;
   assert.equal((await nativeDraft(request(fixtureEnv.OWNER_CONTROL_CODE))).status, 503);
   wrongRevision = false;
@@ -221,20 +227,66 @@ test('owner route reaches the existing production runtime and confirms one draft
 });
 
 test('Edge production routers expose read-only retirement proof and reject legacy writes', async () => {
-  function loadRouter(name, retainedRead) {
+  const queueRow = { research_run_id: 'rv-0123456789abcdef', status: 'approved', video_url: 'https://fixture.test/review.mp4' };
+  const receipt = { ...queueRow, status: 'published', channels: ['youtube'], campaign_id: 'bb-' + queueRow.research_run_id };
+  const readQueries = [];
+  const db = {
+    from(table) {
+      const query = { table };
+      readQueries.push(query);
+      return {
+        select(fields) {
+          query.fields = fields;
+          return this;
+        },
+        in(column, values) {
+          query.filter = { column, values };
+          return this;
+        },
+        order(column, direction) {
+          query.order = { column, direction };
+          return this;
+        },
+        range(from, to) {
+          assert.equal(table, 'review_video_queue');
+          assert.deepEqual([from, to], [0, 9]);
+          return { data: [queueRow], error: null };
+        },
+        limit(count) {
+          assert.equal(table, 'published_collectible_videos');
+          assert.equal(count, 12);
+          return { data: [receipt], error: null };
+        },
+      };
+    },
+  };
+  function loadRouter(name, functions) {
     const source = readFileSync(new URL('../supabase/functions/' + name + '/index.ts', import.meta.url), 'utf8');
-    const router = source.slice(source.indexOf('Deno.serve('))
-      .replace('req: Request', 'req').replace('body: any', 'body');
+    const extract = ([start, end]) =>
+      source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start) + start.length));
+    const code = functions.map(extract).join('\n') + source.slice(source.indexOf('Deno.serve('));
     let handler;
     const Deno = { serve: callback => { handler = callback; } };
-    new Function('Deno', 'clean', 'json', 'listReady', 'handleFeed', router)(
-      Deno, value => String(value ?? '').trim(), (body, status) => Response.json(body, { status }),
-      retainedRead, retainedRead,
-    );
+    const fetch = async (url, options) => {
+      assert.equal(url, 'https://www.blindboxai.com/api/owner/control-auth');
+      assert.equal(options.method, 'POST');
+      return new Response(null, { status: options.headers.Authorization === 'Bearer fixture-owner' ? 204 : 401 });
+    };
+    const dependencies = {
+      Deno, db, fetch, collectPaginatedRows, REVIEW_QUEUE_OVERFLOW_ERROR,
+      OWNER_REVIEW_PAGE_SIZE: 10, OWNER_REVIEW_MAX_PAGES: 2,
+      clean: value => String(value ?? '').trim(),
+      json: (body, status) => Response.json(body, { status }),
+    };
+    new Function(...Object.keys(dependencies),
+      code.replaceAll('req: Request', 'req').replaceAll('body: any', 'body'))(...Object.values(dependencies));
     return handler;
   }
-  const queue = loadRouter('review-video-queue', () => Response.json({ items: ['historical queue data'] }));
-  const feed = loadRouter('published-video-feed', () => Response.json({ items: ['historical receipt'] }));
+  const queue = loadRouter('review-video-queue', [
+    ['async function ownerControlAuthorized', 'function hasOwnerGate'],
+    ['async function listReady', 'async function approve'],
+  ]);
+  const feed = loadRouter('published-video-feed', [['async function handleFeed', 'Deno.serve(']]);
   const target = 'https://fixture.test';
   for (const handle of [queue, feed]) {
     const result = await handle(new Request(target, { method: 'HEAD' }));
@@ -242,11 +294,18 @@ test('Edge production routers expose read-only retirement proof and reject legac
     assert.equal(result.headers.get('X-BlindBox-Legacy-Publishing'), 'retired-v1');
     assert.equal(result.headers.get('Cache-Control'), 'no-store');
   }
-  const queueAction = action => queue(new Request(target, { method: 'POST', body: JSON.stringify({ action }) }));
+  const queueAction = (action, authorization) => queue(new Request(target, {
+    method: 'POST', headers: { Authorization: authorization ?? 'Bearer invalid' },
+    body: JSON.stringify({ action, includeApproved: true }),
+  }));
   for (const action of ['approve', 'claim', 'repair_title', 'record_submission', 'record_channel', 'release', 'complete']) {
     assert.equal((await queueAction(action)).status, 410);
   }
-  assert.deepEqual(await (await queueAction('list')).json(), { items: ['historical queue data'] });
+  assert.equal((await queueAction('list')).status, 401);
+  assert.equal(readQueries.length, 0);
+  assert.deepEqual(await (await queueAction('list', 'Bearer fixture-owner')).json(), { ok: true, items: [queueRow] });
   assert.equal((await feed(new Request(target, { method: 'POST' }))).status, 410);
-  assert.deepEqual(await (await feed(new Request(target))).json(), { items: ['historical receipt'] });
+  assert.deepEqual(await (await feed(new Request(target))).json(), { ok: true, items: [receipt] });
+  assert.deepEqual(readQueries.map(query => query.filter.values), [['ready_for_review', 'approved'], ['published', 'partial']]);
+  assert.match(readQueries[1].fields, /research_run_id.*channels,campaign_id/);
 });

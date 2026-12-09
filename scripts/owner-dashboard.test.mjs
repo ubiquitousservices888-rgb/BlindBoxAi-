@@ -187,6 +187,9 @@ test("review queue endpoint is owner-only and supports list plus explicit delete
 
 test("owner dashboard exposes per-destination Buffer drafts and confirmed delete controls", () => {
   assert.match(dashboardClient, /\/api\/owner\/native-buffer-draft/);
+  assert.match(dashboardClient, /\[\["youtube", "YouTube"\], \["tiktok", "TikTok"\]\]\.map/);
+  assert.match(dashboardClient, /onClick=\{\(\) => requestNativeDraft\(item, service\)\}/);
+  assert.match(dashboardClient, /drafts\.get\(key\)/);
   assert.match(dashboardClient, /deleteReviewVideo\(item\)/);
   assert.match(dashboardClient, /window\.confirm/);
   assert.match(dashboardClient, /method: "DELETE"/);
@@ -215,7 +218,8 @@ test("owner review requires playable video and completed playback before draft h
   assert.match(dashboardClient, /onCanPlay/);
   assert.match(dashboardClient, /onEnded/);
   assert.match(dashboardClient, /onError/);
-  assert.match(dashboardClient, /reviewPlayback\.status === "watched"/);
+  const handoff = dashboardClient.slice(dashboardClient.indexOf("async function requestNativeDraft"), dashboardClient.indexOf("async function deleteReviewVideo"));
+  assert.match(handoff, /reviewPlayback\.status !== "watched"[\s\S]*?return;[\s\S]*?fetch\("\/api\/owner\/native-buffer-draft"/);
   assert.match(dashboardClient, /JSON\.stringify\(\{ run: item\.researchRunId, service \}\)/);
   assert.doesNotMatch(dashboardClient, /youtubeAudience: "not_made_for_kids"/);
   assert.match(dashboardClient, /videoWidth/);

@@ -238,3 +238,13 @@ test('ledger refuses shared service-role or anonymous bearer credentials before 
   assert.throws(() => createBufferDraftLedger({ url, serviceKey: roleToken('service_role'), fetchImpl }), /credential/);
   assert.doesNotThrow(() => createBufferDraftLedger({ url, ...credentials, fetchImpl }));
 });
+
+test('reconciliation exposes the exact persisted receipt only to its matching claim identity', async () => {
+  const s = server();
+  const ledger = s.adapter();
+  const acquired = await ledger.claim({ key, identity });
+  assert.deepEqual(await ledger.lookup({ key, identity }), { identity });
+  await ledger.observe({ key, identity, id: 'draft_to_reconcile', authorization: acquired.authorization });
+  assert.deepEqual(await ledger.lookup({ key, identity }), { identity, id: 'draft_to_reconcile' });
+  assert.deepEqual(await ledger.lookup({ key, identity: 'f'.repeat(64) }), { identity });
+});

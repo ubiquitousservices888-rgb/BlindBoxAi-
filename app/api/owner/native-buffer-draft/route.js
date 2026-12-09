@@ -25,7 +25,10 @@ export async function POST(request) {
   try {
     const result = await handoffProductionDraft(selector);
     if (result.state !== 'AWAITING_OWNER') {
-      return reply({ error: 'Reconcile the existing draft in Buffer before requesting another handoff.' }, 409);
+      return reply({
+        error: 'Reconcile the existing draft in Buffer before requesting another handoff.',
+        ...(result.id ? { id: result.id } : {}),
+      }, 409);
     }
     return reply({ state: result.state, id: result.id, published: false }, 201);
   } catch (error) {

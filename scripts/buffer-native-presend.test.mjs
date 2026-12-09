@@ -102,7 +102,7 @@ test('persisted claims avoid repeat media egress and provider submissions', asyn
   assert.equal(rows.size, 1);
   assert.equal(events.filter(e => e === 'media').length, 2);
   const before = events.length;
-  assert.deepEqual(await claimNativeDraft(args), { state: 'RECONCILIATION_REQUIRED' });
+  assert.deepEqual(await claimNativeDraft(args), { state: 'RECONCILIATION_REQUIRED', id: 'draft_1' });
   assert.deepEqual(events.slice(before), ['GET']);
   await assert.rejects(claimNativeDraft({ ...args, run: 'rv-fedcba9876543210' }), /identity conflict/);
   assert.deepEqual(events.slice(before), ['GET', 'GET']);

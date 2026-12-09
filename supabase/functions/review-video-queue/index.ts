@@ -158,7 +158,7 @@ async function stage(req: Request, body: any) {
 async function listReady(req: Request, body: any) {
   if (!await ownerControlAuthorized(req)) return json({ error: "Unauthorized" }, 401);
   // Owner dashboard may also ask for approved-but-unpublished rows so it can
-  // show them and re-launch publishing. Default stays ready_for_review only.
+  // show historical approvals. Default stays ready_for_review only.
   const statuses = body?.includeApproved === true ? ["ready_for_review", "approved"] : ["ready_for_review"];
   try {
     const items = await collectPaginatedRows({

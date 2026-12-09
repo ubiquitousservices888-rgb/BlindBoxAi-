@@ -18,6 +18,7 @@ function fixture(rows = [row], status = 200, expectedRun = run) {
     assert.equal(url.pathname, '/rest/v1/review_video_queue');
     assert.equal(req.method, 'GET');
     assert.equal(req.redirect, 'error');
+    assert.equal(req.cache, 'no-store');
     assert.equal(req.headers.Authorization, 'Bearer fixture');
     assert.equal(req.headers.apikey, 'fixture');
     assert.equal(url.searchParams.get('research_run_id'), 'eq.' + expectedRun);

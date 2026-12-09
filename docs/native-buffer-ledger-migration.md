@@ -31,13 +31,16 @@ review. Review commercial disclosures and audience in Buffer and release
 each destination independently. Use the provider draft ID for reconciliation
 after an ambiguous send. Preserve all claims and historical records.
 
-The draft PR retires the legacy owner dispatch, direct video CLI writes,
-video publishing jobs and legacy Edge publishing actions in source. Old
+The draft PR retires the legacy owner dispatch, direct video and affiliate image CLI writes,
+video and affiliate image publishing jobs and legacy Edge publishing actions in source. Old
 deployments, old source checkouts with credentials, reruns of old Actions
 revisions and the hosted Edge Functions need separate operational retirement.
-Drain in-flight runs before removing credentials, lock reactivation, revoke
-old publishing credentials and verify hosted retirement and production alias
-revision. Keep prior queue, feed and attribution evidence. Verify existing
+After separate operational authorization, manually disable all six inventoried
+Actions workflows using the GitHub workflow settings or API. Drain or reconcile
+every unfinished legacy run and old-revision rerun before deploying the
+retirement handlers. Lock workflow reactivation, revoke old publishing
+credentials and verify hosted retirement and production alias revision. Source
+job guards alone cannot retire an existing deployment or historical run. Keep prior queue, feed and attribution evidence. Verify existing
 account permissions and native owner release without upgrading the plan.
 Production status remains unverified until the governed rollout. This draft
 branch has Vercel Git deployment disabled.
@@ -53,11 +56,17 @@ evidence fields `legacyDeploymentsDrained`, `legacyCliCredentialsRevoked`,
 `nativeAccountAndOwnerReleaseVerified`. Renew after repeating the operational
 checks. The runtime also verifies disabled and quiescent legacy workflow
 state via `BLINDBOX_NATIVE_ACTIONS_READ_TOKEN`, including the old Blue diagnostic
-and autonomous video workflow. The fence compares production health to the
+and the autonomous video and affiliate workflows. The fence compares production health to the
 exact running revision and requires fresh retirement markers from both
 hosted Edge Functions via read-only HEAD requests. The proof closes the activation window at
 expiry. Set a renewed proof on the same reviewed production revision. Keep the private key outside
 the application and keep the token read-only.
+
+Set `BLINDBOX_NATIVE_DRAFTS_ENABLED=true` only after the applicable production
+authorizations and account, database and retirement gates clear. An absent
+switch leaves the production route closed. Each draft ID stays available to
+the authenticated owner from its matching durable claim, including during
+reconciliation. Public receipts remain read-only.
 
 Runtime configuration additionally requires `SUPABASE_SERVICE_ROLE_KEY`,
 `BLINDBOX_NATIVE_CLAIM_API_KEY`, `BLINDBOX_NATIVE_CLAIM_WRITER_TOKEN`,
