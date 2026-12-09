@@ -1,0 +1,47 @@
+name: Disposable Kokoro voice audition
+on:
+  push:
+    branches: [test/kokoro-voice-lab-20261209]
+    paths: [.github/workflows/kokoro-voice-lab.yml]
+permissions: {}
+jobs:
+  audition:
+    if: github.ref == 'refs/heads/test/kokoro-voice-lab-20261209'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Install CPU speech dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/kokoro-lab"
+          source "$RUNNER_TEMP/kokoro-lab/bin/activate"
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0
+          python -m pip install kokoro==0.9.4 soundfile==0.13.1
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends espeak-ng ffmpeg
+      - name: Generate and validate original audition
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/kokoro-lab/bin/activate"
+          cd "$RUNNER_TEMP"
+          python - <<'PY'
+          import numpy as np, soundfile as sf
+          from kokoro import KPipeline
+          p = KPipeline(lang_code='a', repo_id='hexgrad/Kokoro-82M', device='cpu')
+          text = 'Before you buy a collectible, check completed sales, not just the asking price.'
+          for voice in ('am_michael', 'am_fenrir', 'af_heart'):
+              samples = np.concatenate([np.asarray(a) for _, _, a in p(text, voice=voice, speed=1.0)])
+              assert samples.ndim == 1 and 24000 <= len(samples) <= 480000
+              assert np.isfinite(samples).all() and np.sqrt(np.mean(samples**2)) > 0.001
+              sf.write(voice + '.wav', samples, 24000)
+          PY
+          for voice in am_michael am_fenrir af_heart; do
+            ffmpeg -v error -i "$voice.wav" -c:a libmp3lame -b:a 24k -ar 24000 "$voice.mp3"
+            ffmpeg -v error -i "$voice.mp3" -f null -
+            sha256sum "$voice.mp3"
+            echo "AUDITION_BEGIN $voice"
+            base64 -w 120 "$voice.mp3"
+            echo "AUDITION_END $voice"
+          done

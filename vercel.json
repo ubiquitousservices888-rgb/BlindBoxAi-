@@ -2,7 +2,8 @@
   "framework": "nextjs",
   "git": {
     "deploymentEnabled": {
-      "test/buffer-native-draft-baseline-20261201": false
+      "test/buffer-native-draft-baseline-20261201": false,
+      "test/kokoro-voice-lab-20261209": false
     }
   },
   "crons": [
