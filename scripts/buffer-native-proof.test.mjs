@@ -8,11 +8,11 @@ const { publicKey, privateKey } = generateKeyPairSync('ed25519');
 const reviewer = generateKeyPairSync('ed25519');
 const reviewerId = 'reviewer-01';
 const run = 'rv-0123456789abcdef', mediaSha = 'a'.repeat(64), destination = 'b'.repeat(24), organizationId = 'c'.repeat(24), service = 'youtube';
-const videoUrl = 'https://lazzdoadoqzrzlarerfx.supabase.co/storage/v1/object/public/blindboxai-review-videos/media/review/test.mp4';
+const videoUrl = 'https://lazzdoadoqzrzlarerfx.supabase.co/storage/v1/object/public/blindboxai-review-videos/media/review/test.v2.mp4';
 const candidate = { run, videoUrl, title: 'Guide', vertical: 'pokemon_tcg', sizeBytes: 4, updatedAt: '2026-12-07T00:00:00Z' };
 const trackedCta = 'https://www.blindboxai.com/guides/mew-ex-152-vs-158?campaign=bb-' + run + '&source=youtube';
 const caption = { title: 'Guide', caption: trackedCta + '\n#ad BlindBoxAI may earn a commission from qualifying purchases.', trackedCta, campaignId: 'bb-' + run, source: service, landing: { qualifies: true } };
-const reviewedInput = { channelId: destination, saveToDraft: true, mode: 'addToQueue', schedulingType: 'notification', needsApproval: false, assets: [{ video: { url: videoUrl } }], text: caption.caption, metadata: { youtube: { title: 'Guide', madeForKids: false, isAiGenerated: true } } };
+const reviewedInput = { channelId: destination, saveToDraft: true, mode: 'addToQueue', schedulingType: 'notification', needsApproval: false, assets: [{ video: { url: videoUrl } }], text: caption.caption, metadata: { youtube: { title: 'Guide', categoryId: '27', madeForKids: false, isAiGenerated: true } } };
 const args = { run, mediaSha, destination, service, organizationId, reviewedInput };
 const record = { version: 1, decision: 'approved', reviewerId, reviewedAt: '2026-12-07T00:00:00Z', ...args, candidate, issuedAt: '2026-12-07T00:00:00Z', expiresAt: '2026-12-08T00:00:00Z', rightsRef: 'rights/fixture', disclosureRef: 'disclosure/fixture', attributionRef: 'attribution/fixture', labelRef: 'labels/fixture', rightsCleared: true, inVideoDisclosure: true, attributionVerified: true, commercialDisclosureVerified: true, platformLabelsVerified: true, aiGenerated: true };
 function envelope(value) { const payload = JSON.stringify(value); return { payload, signature: sign(null, Buffer.from(payload), privateKey).toString('base64url') }; }
@@ -68,4 +68,17 @@ test('wrong origin or options, size mismatch and failed reads cannot bypass budg
   await assert.rejects((await budget.fetchMedia(videoUrl, options)).text());
   await assert.rejects(budget.fetchMedia(videoUrl, options));
   assert.equal(budget.usage().reads, 2);
+});
+
+test('signed but unusable provider metadata is rejected by verifier', async () => {
+  for (const metadata of [
+    { youtube: { ...reviewedInput.metadata.youtube, categoryId: 'invalid' } },
+    { youtube: { ...reviewedInput.metadata.youtube, categoryId: 27 } },
+    { youtube: { ...reviewedInput.metadata.youtube, type: 'video' } },
+    { ...reviewedInput.metadata, tiktok: { isAiGenerated: true } },
+  ]) {
+    const input = { ...reviewedInput, metadata };
+    const altered = { ...record, reviewedInput: input };
+    await assert.rejects(verifier({ proof: envelope(altered), readDecision: async () => currentDecision(altered) })({ ...args, reviewedInput: input }), /Unverified/);
+  }
 });

@@ -4,7 +4,7 @@ import { createNativeEvidenceReader } from '../lib/buffer-native-evidence-store.
 import { BLINDBOXAI_SUPABASE_ORIGIN as url } from '../lib/blindbox-supabase-boundary.mjs';
 const selector = { run: 'rv-0123456789abcdef', destination: 'a'.repeat(24) };
 const row = { run_id: selector.run, destination_id: selector.destination, reviewer_id: 'reviewer-01', payload: '{"version":1}', signature: 'x'.repeat(86), revoked_at: null };
-function fixture(rows = [row], status = 200, expected = selector) {
+function fixture(rows = [row], status = 200, expected = selector, { redirected = false, responseUrl } = {}) {
   const calls = [];
   const reader = createNativeEvidenceReader({ url, serviceKey: 'disposable', fetchImpl: async (target, req) => {
     calls.push(target);
@@ -17,7 +17,9 @@ function fixture(rows = [row], status = 200, expected = selector) {
     assert.equal(target.searchParams.get('run_id'), 'eq.' + expected.run);
     assert.equal(target.searchParams.get('destination_id'), 'eq.' + expected.destination);
     assert.equal(target.searchParams.get('limit'), '2');
-    return new Response(JSON.stringify(rows), { status });
+    const response = new Response(JSON.stringify(rows), { status });
+    Object.defineProperties(response, { url: { value: responseUrl ?? target.href }, redirected: { value: redirected } });
+    return response;
   } });
   return { reader, calls };
 }
@@ -53,4 +55,16 @@ test('a second valid run and destination bind both requests and returned evidenc
   assert.deepEqual(await reader.readEvidence(second), { payload: other.payload, signature: other.signature });
   assert.equal(calls.length, 2);
   await assert.rejects(fixture([row], 200, second).reader.readEvidence(second));
+});
+
+test('evidence reader rejects redirected or mismatched response origins before trusting rows', async () => {
+  for (const response of [
+    { redirected: true },
+    { responseUrl: 'https://other.supabase.co/rest/v1/buffer_native_review_decisions' },
+    { responseUrl: url + '/rest/v1/unrelated' },
+  ]) {
+    const { reader } = fixture([row], 200, selector, response);
+    await assert.rejects(reader.readDecision(selector), /unavailable or invalid/);
+    await assert.rejects(reader.readEvidence(selector), /unavailable or invalid/);
+  }
 });

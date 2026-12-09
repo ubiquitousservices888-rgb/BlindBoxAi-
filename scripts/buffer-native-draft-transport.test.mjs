@@ -5,7 +5,7 @@ const youtubeId = 'a'.repeat(24), tiktokId = 'b'.repeat(24);
 // Independently pinned documents, not imports from the implementation under test.
 const expectedCreate = 'mutation CreateNativeDraft($input: CreatePostInput!) { createPost(input: $input) { ... on PostActionSuccess { post { id status text channelId } } ... on MutationError { message } } }';
 const expectedRead = 'query ReadNativeDraft($postId: PostId!) { post(input: { id: $postId }) { id status text channelId channelService dueAt sentAt externalLink sharedNow shareMode schedulingType assets { type status source mimeType } metadata { __typename ... on YoutubePostMetadata { title category { categoryId } madeForKids isAiGenerated privacy type } ... on TiktokPostMetadata { isAiGenerated } } } }';
-const source = 'https://lazzdoadoqzrzlarerfx.supabase.co/storage/v1/object/public/blindboxai-review-videos/media/review/test.mp4';
+const source = 'https://lazzdoadoqzrzlarerfx.supabase.co/storage/v1/object/public/blindboxai-review-videos/media/review/test.v2.mp4';
 function fixture(service = 'youtube') {
   const channelId = service === 'youtube' ? youtubeId : tiktokId;
   const input = { channelId, text: 'Reviewed caption', saveToDraft: true, needsApproval: false, mode: 'addToQueue', schedulingType: 'notification', assets: [{ video: { url: source } }], metadata: service === 'youtube' ? { youtube: { title: 'Reviewed title', categoryId: '27', madeForKids: false, isAiGenerated: true } } : { tiktok: { isAiGenerated: true } } };
@@ -47,5 +47,5 @@ test('readback rejects scheduled, sent, transformed or incomplete media and chan
     const f = fixture(service); f.post.metadata.isAiGenerated = false; assert.equal(await f.verify(), false);
     assert.equal(f.calls.length, 1);
   }
-  for (const patch of [{madeForKids:true},{privacy:'private'},{title:'changed'},{category:{categoryId:'28'}}]) { const f=fixture(); Object.assign(f.post.metadata,patch); assert.equal(await f.verify(),false); }
+  for (const patch of [{madeForKids:true},{privacy:'private'},{title:'changed'},{category:{categoryId:'28'}},{type:'video'}]) { const f=fixture(); Object.assign(f.post.metadata,patch); assert.equal(await f.verify(),false); }
 });

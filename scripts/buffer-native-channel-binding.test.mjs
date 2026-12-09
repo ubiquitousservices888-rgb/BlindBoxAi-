@@ -16,6 +16,8 @@ function fixture({ organizations = [{ id: org }], records = channels, errors, st
     const body = JSON.parse(request.body);
     calls.push(body);
     assert.equal(url, 'https://api.buffer.com');
+    assert.equal(request.method, 'POST');
+    assert.equal(request.cache, 'no-store');
     assert.equal(request.redirect, 'error');
     assert.equal(request.headers.Authorization, 'Bearer test-only');
     const organizationsQuery = 'query Organizations { account { organizations { id } } }';

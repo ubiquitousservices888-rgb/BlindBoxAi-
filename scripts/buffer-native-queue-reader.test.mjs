@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { createNativeQueueReader } from '../lib/buffer-native-queue-reader.mjs';
 import { BLINDBOXAI_SUPABASE_ORIGIN as origin } from '../lib/blindbox-supabase-boundary.mjs';
 
-const video_url = origin + '/storage/v1/object/public/blindboxai-review-videos/media/review/fixture.mp4';
+const video_url = origin + '/storage/v1/object/public/blindboxai-review-videos/media/review/fixture.v2.mp4';
 const run = 'rv-' + createHash('sha256').update(video_url).digest('hex').slice(0, 16);
 const row = { research_run_id: run, video_url, title: 'Collector guide', vertical: 'pokemon_tcg', size_bytes: 1024, duration_seconds: 20, width: 720, height: 1280, status: 'ready_for_review', approved_at: null, publishing_at: null, published_channels: [], buffer_post_ids: {}, public_urls: {}, updated_at: '2026-12-01T00:00:00Z' };
 function fixture(rows = [row], status = 200) {
