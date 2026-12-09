@@ -13,8 +13,8 @@ function fixture(service = 'youtube') {
   const transport = createNativeDraftTransport({token:'disposable',youtubeId,tiktokId,fetchImpl:async()=>{events.push('provider');return Response.json({data:{createPost:{post:{id:'draft-1'}}}});}});
   const handoff = createNativeHandoffCoordinator({ youtubeId,tiktokId,organizationId,ledger,transport,
     verifyLegacyFence:async()=>{events.push('fence');return state.fence;},
-    readCandidate:async()=>{events.push('queue');return structuredClone(candidate);},
-    readEvidence:async()=>{events.push('evidence');return {payload:JSON.stringify(record)};},
+    readCandidate:async(...args)=>{events.push('queue');assert.deepEqual(args,[run]);return structuredClone(candidate);},
+    readEvidence:async(...args)=>{events.push('evidence');assert.deepEqual(args,[{run,destination}]);return {payload:JSON.stringify(record)};},
     verifyChannelBinding:async args=>{events.push('channel');assert.deepEqual(args,{destination,channelId:destination});if(state.closeFenceDuringFinalBinding && events.filter(e=>e==='fence').length>=3)state.fence=false;return {verified:true,authorized:true,channelId:destination,organizationId,service,...(events.filter(e=>e==='fence').length>=3 ? state.lateBinding : null)};},
     verifyContentProvenance:async()=>{events.push('proof');if(!state.verified)throw Error('Invalid signature');return {verified:true,mediaSha:record.mediaSha,destination,service,organizationId,rightsCleared:true,attributionVerified:true,disclosuresVerified:true,platformLabelsVerified:true};},
     createMediaBudget:args=>{events.push('budget');assert.deepEqual(args,{videoUrl:candidate.videoUrl,sizeBytes:10,maxReads:2});return {fetchMedia:async()=>{}};},
