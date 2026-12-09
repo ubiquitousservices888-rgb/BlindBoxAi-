@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { approvedTcgplayerOffer } from "../../../lib/impact-tcgplayer-offer.mjs";
 
 import {
   MEW_30TH_CARDS,
@@ -31,6 +32,7 @@ function dateLabel(value) {
 
 export default async function MewComparisonPage({ searchParams }) {
   const query = await searchParams;
+  const tcgOffer = approvedTcgplayerOffer(process.env, "mew-ex-152-vs-158");
   // Repeated ?campaign= or ?source= arrive as arrays; only a single value counts.
   const attribution = {
     campaignId: typeof query?.campaign === "string" ? query.campaign : undefined,
@@ -87,6 +89,15 @@ export default async function MewComparisonPage({ searchParams }) {
           );
         })}
       </section>
+
+      {tcgOffer && (
+        <section style={{ marginTop: 30 }} aria-label="Additional marketplace">
+          <h2>Compare current trading-card listings</h2>
+          <p>{tcgOffer.disclosure}</p>
+          <a href={tcgOffer.href} rel="sponsored nofollow noopener noreferrer" target="_blank">View TCGplayer (paid link)</a>
+          <p>Marketplace listings are separate from the dated completed-sale sample above.</p>
+        </section>
+      )}
 
       <section style={{ marginTop: 30 }}>
         <h2>How to tell them apart</h2>

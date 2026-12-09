@@ -2,7 +2,8 @@
   "framework": "nextjs",
   "git": {
     "deploymentEnabled": {
-      "test/buffer-native-draft-baseline-20261201": false
+      "test/buffer-native-draft-baseline-20261201": false,
+      "feat/impact-verified-guide-link-20261209": false
     }
   },
   "crons": [
