@@ -189,6 +189,7 @@ test("owner dashboard exposes per-destination Buffer drafts and confirmed delete
   assert.match(dashboardClient, /\/api\/owner\/native-buffer-draft/);
   assert.match(dashboardClient, /\[\["youtube", "YouTube"\], \["tiktok", "TikTok"\]\]\.map/);
   assert.match(dashboardClient, /onClick=\{\(\) => requestNativeDraft\(item, service\)\}/);
+  assert.doesNotMatch(dashboardClient, /BLUE APPROVE|\/api\/owner\/approve-review/);
   assert.match(dashboardClient, /drafts\.get\(key\)/);
   assert.match(dashboardClient, /deleteReviewVideo\(item\)/);
   assert.match(dashboardClient, /window\.confirm/);

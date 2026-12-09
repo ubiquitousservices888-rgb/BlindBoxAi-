@@ -165,16 +165,40 @@ test('owner route reaches the existing production runtime and confirms one draft
       return Response.json([{ ...proofRow, ...signed({ ...decision, issuedAt }, clearance.privateKey) }]);
     }
     if (url.pathname === '/rest/v1/buffer_native_draft_claims') {
-      if (options.method === 'GET') return Response.json(ledger ? [ledger] : []);
+      const claimKey = digest(JSON.stringify([digest(media), destination]));
+      const query = url.searchParams;
+      assert.equal(options.cache, 'no-store');
+      if (options.method === 'GET') {
+        assert.equal(options.headers.apikey, fixtureEnv.SUPABASE_SERVICE_ROLE_KEY);
+        assert.equal(options.headers.Authorization, 'Bearer ' + fixtureEnv.SUPABASE_SERVICE_ROLE_KEY);
+        assert.equal(options.headers['x-blindbox-claim-capability'], undefined);
+        assert.equal(query.get('claim_key'), 'eq.' + claimKey);
+        assert.equal(query.get('select'), 'claim_key,identity,observed_post_id');
+        return Response.json(ledger ? [ledger] : []);
+      }
       const body = JSON.parse(options.body);
       const capability = options.headers['x-blindbox-claim-capability'];
       assert.equal(options.headers.apikey, fixtureEnv.BLINDBOX_NATIVE_CLAIM_API_KEY);
       assert.equal(options.headers.Authorization, 'Bearer ' + fixtureEnv.BLINDBOX_NATIVE_CLAIM_WRITER_TOKEN);
       if (options.method === 'POST') {
+        assert.equal(query.get('on_conflict'), 'claim_key');
+        assert.equal(body.claim_key, claimKey);
+        assert.match(body.identity, /^[a-f0-9]{64}$/);
         assert.equal(body.capability_hash, digest(capability));
         ledger = { ...body, observed_post_id: null, confirmed: false };
       } else {
+        assert.equal(options.method, 'PATCH');
+        assert.equal(query.get('claim_key'), 'eq.' + claimKey);
+        assert.equal(query.get('identity'), 'eq.' + ledger.identity);
+        assert.equal(query.get('confirmed'), 'eq.false');
         assert.equal(ledger.capability_hash, digest(capability));
+        if (body.confirmed === true) {
+          assert.equal(query.get('observed_post_id'), 'eq.fixture-draft');
+          assert.equal(ledger.observed_post_id, 'fixture-draft');
+        } else {
+          assert.deepEqual(body, { observed_post_id: 'fixture-draft' });
+          assert.equal(query.get('or'), '(observed_post_id.is.null,observed_post_id.eq.fixture-draft)');
+        }
         Object.assign(ledger, body);
       }
       return Response.json([ledger]);

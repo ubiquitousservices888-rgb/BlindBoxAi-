@@ -392,7 +392,7 @@ test("publisher serializes both channels and skips any channel already verified 
   assert.doesNotMatch(source, /action: "complete", researchRunId: item\.research_run_id, success: true/);
 });
 
-test("queue edge function keeps one lease across channels and reopens failures for retry", () => {
+test("the retirement fence blocks channel and lease writes without altering historical receipt fields", () => {
   const source = fs.readFileSync(new URL("../supabase/functions/review-video-queue/index.ts", import.meta.url), "utf8");
   assert.match(source, /\["approve", "claim", "repair_title", "record_submission", "record_channel", "release", "complete"\]\.includes\(action\)[\s\S]*?410/);
   assert.match(source, /published_channels/);
@@ -465,7 +465,7 @@ test("legacy queue titles are repaired only while holding the exact publishing l
   assert.match(publisher, /\["PUBLIC_VERIFICATION_PENDING", "TITLE_REPAIR_PENDING"\]/);
 });
 
-test("queue stores only channel records with verified public URLs", () => {
+test("the retirement fence blocks writes and preserves the historical URL migration", () => {
   const source = fs.readFileSync(new URL("../supabase/functions/review-video-queue/index.ts", import.meta.url), "utf8");
   assert.match(source, /safePublicUrl\(channel, body\?\.publicUrl\)/);
   assert.match(source, /public_urls/);
@@ -654,7 +654,7 @@ test("legacy workflow remains retired and the feed is read-only", () => {
   const workflow = fs.readFileSync(new URL("../.github/workflows/publish-approved-reviews.yml", import.meta.url), "utf8");
   assert.match(queue, /OWNER_GATED_SUBJECT/);
   assert.match(queue, /hasOwnerGate/);
-  assert.match(feed, /req\.method === "POST".*410/);
+  assert.match(feed, /if \(req\.method === "POST"\) return json\(\{ error: "Legacy publication writes retired" \}, 410\);/);
   assert.match(workflow, /environment:\s*\n\s*name:\s*social-production/);
   assert.match(workflow, /group:\s*publish-approved-review-videos-\$\{\{ inputs\.research_run_id \}\}/);
   const queueAuthStart = queue.indexOf("async function githubAuthorized");

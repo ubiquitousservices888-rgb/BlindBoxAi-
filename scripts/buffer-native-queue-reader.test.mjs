@@ -22,7 +22,10 @@ function fixture(rows = [row], status = 200, expectedRun = run) {
     assert.equal(req.headers.Authorization, 'Bearer fixture');
     assert.equal(req.headers.apikey, 'fixture');
     assert.equal(url.searchParams.get('research_run_id'), 'eq.' + expectedRun);
-    assert.ok(url.searchParams.get('select').split(',').includes('published_at'));
+    assert.deepEqual(url.searchParams.get('select').split(','), [
+      'research_run_id', 'video_url', 'title', 'vertical', 'size_bytes', 'duration_seconds', 'width', 'height',
+      'status', 'approved_at', 'publishing_at', 'published_at', 'published_channels', 'buffer_post_ids', 'public_urls', 'updated_at',
+    ]);
     assert.equal(url.searchParams.get('limit'), '2');
     return new Response(JSON.stringify(rows), { status });
   } });
