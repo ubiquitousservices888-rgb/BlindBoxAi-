@@ -1,8 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { approve, assertPublishableState, createBufferPublisher, createRenderRecord, DISCLOSURE, generateVideoScript, markRendered, publishApproved, reject, renderCreatomate, selectDailyProduct, validateVerifiedProduct } from "../lib/video-pipeline.mjs";
-import { assertBufferPublishReady } from "../lib/buffer-media-safety.mjs";
+import { approve, createRenderRecord, DISCLOSURE, generateVideoScript, markRendered, reject, renderCreatomate, selectDailyProduct, validateVerifiedProduct } from "../lib/video-pipeline.mjs";
 import { hardenGenerativeVideoScript } from "../lib/epn-genai-safety.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -36,16 +35,5 @@ if (command === "validate") {
 } else if (command === "reject") {
   const record = reject(read(stateFile), arg("reason")); write(record); console.log(`REJECTED: ${record.id}`);
 } else if (command === "publish") {
-  if (process.env.ALLOW_MANUAL_VIDEO_PUBLISH !== "true") {
-    throw new Error("Video publishing is paused. Set ALLOW_MANUAL_VIDEO_PUBLISH=true only after owner review.");
-  }
-  const current = read(stateFile);
-  assertPublishableState(current);
-  await assertBufferPublishReady(current);
-  const publisher = createBufferPublisher({
-    token: process.env.BUFFER_API_TOKEN,
-    organizationId: process.env.BUFFER_ORGANIZATION_ID,
-  });
-  const record = await publishApproved(current, publisher); write(record); console.log(`${record.state}: ${record.id}`);
-  if (record.state !== "PUBLISHED") process.exitCode = 2;
+  throw new Error("Legacy video publishing retired");
 } else throw new Error(`Unknown command: ${command}`);

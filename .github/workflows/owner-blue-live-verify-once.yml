@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   verify-owner-blue:
-    if: github.actor == github.repository_owner && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[owner-blue-live-verify]')))
+    if: ${{ false }} # Legacy Blue diagnostic retired.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

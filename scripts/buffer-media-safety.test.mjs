@@ -91,7 +91,7 @@ describe("public Buffer media safety", () => {
   it("runs CTA and media checks together", async () => {
     await assertBufferPublishReady(record(), async () => response(200));
   });
-  it("checks publish state before media reachability in the CLI", () => {
+  it("retires publishing before media reachability in the CLI", () => {
     const source = fs.readFileSync(new URL("./video-pipeline.mjs", import.meta.url), "utf8");
     const publishHeader = /}\s*else\s+if\s*\(\s*command\s*===\s*["']publish["']\s*\)\s*{/;
     const headerMatch = publishHeader.exec(source);
@@ -102,10 +102,7 @@ describe("public Buffer media safety", () => {
     assert.ok(branchEnd, "publish command branch must have a terminal boundary");
 
     const publishBranch = publishTail.slice(0, branchEnd.index);
-    const stateGate = publishBranch.indexOf("assertPublishableState(current)");
-    const mediaPreflight = publishBranch.indexOf("assertBufferPublishReady(current)");
-    assert.ok(stateGate >= 0, "publish branch must enforce the approval state");
-    assert.ok(mediaPreflight >= 0, "publish branch must run the media preflight");
-    assert.ok(stateGate < mediaPreflight, "approval state must be checked before media reachability");
+    assert.match(publishBranch, /throw new Error\("Legacy video publishing retired"\)/);
+    assert.doesNotMatch(publishBranch, /fetch|createBufferPublisher/);
   });
 });

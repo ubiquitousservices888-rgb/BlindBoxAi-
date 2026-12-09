@@ -96,41 +96,14 @@ test("Mew guide links keep a video's campaign tag and otherwise credit the guide
   assert.match(mewPage, /typeof query\?\.source === "string" \? query\.source : undefined/);
 });
 
-test("approval re-checks the exact row and its caption on the server before approving", () => {
-  const listAt = approveRoute.indexOf('action: "list", includeApproved: true');
-  const previewAt = approveRoute.indexOf("reviewCaptionPreview(row)");
-  const approveAt = approveRoute.indexOf('action: "approve"');
-  assert.ok(listAt > 0 && previewAt > listAt && approveAt > previewAt);
-  assert.match(approveRoute, /item\?\.research_run_id === researchRunId && item\?\.video_url === videoUrl/);
-  assert.match(approveRoute, /reviewedTitle !== String\(row\.title \?\? ""\)/);
-  assert.match(approveRoute, /if \(!reviewedTitle\) \{/);
-  assert.ok(approveRoute.indexOf("if (!reviewedTitle) {") < listAt, "reviewed title is required before any lookup");
-  assert.match(approveRoute, /status: 422/);
-  assert.match(approveRoute, /blocked_caption/);
-  // Default stays ready-only so owner live-verify keeps an empty baseline.
+test("dashboard preserves preview and legacy history while handing off an exact run", () => {
+  assert.match(approveRoute, /status: 410/);
   assert.match(queueRoute, /searchParams\.get\("include"\) === "approved"/);
-  assert.match(queueRoute, /\.\.\.\(includeApproved \? \{ includeApproved: true \} : \{\}\)/);
-  assert.doesNotMatch(queueRoute, /\{ action: "list", includeApproved: true \}/);
-});
-
-test("dashboard lists approved-but-unpublished videos with a guarded Publish now", () => {
-  assert.match(dashboard, /Approved, not published yet/);
-  assert.match(dashboard, /item\?\.status === "approved"/);
-  assert.match(dashboard, /PUBLISH NOW/);
-  assert.match(dashboard, /const publishDisabled = !captionReady \|\| !validAudience/);
-  assert.match(dashboard, /disabled=\{publishDisabled\}/);
-  assert.match(dashboard, /reviewedTitle: item\.title/);
-  assert.match(dashboard, /approveReviewVideo\(item\.mediaUrl, item\.researchRunId, item\.title\)/);
+  assert.match(queueRoute, /reviewCaptionPreview\(item\)/);
+  assert.match(dashboard, /Historical approvals/);
   assert.match(dashboard, /Affiliate page: \{entry\.landing\}/);
   assert.match(dashboard, /fetch\("\/api\/owner\/review-queue\?include=approved"/);
-  const publishFn = dashboard.slice(dashboard.indexOf("async function publishApprovedVideo"), dashboard.indexOf("async function deleteReviewVideo"));
-  assert.ok(publishFn.indexOf('setReviewMessage("")') > 0 && publishFn.indexOf('setReviewMessage("")') < publishFn.indexOf("await fetch"));
-});
-
-test("every approval caller sends the title it reviewed", () => {
-  const upload = read("../app/media-upload/MediaUploadForm.jsx");
-  assert.match(upload, /JSON\.stringify\(\{ videoUrl, researchRunId, reviewedTitle, youtubeAudience:/);
-  assert.match(upload, /reviewedTitle: stageResult\?\.title/);
-  assert.equal((dashboard.match(/fetch\("\/api\/owner\/approve-review"/g) || []).length, 2);
-  assert.equal((dashboard.match(/reviewedTitle/g) || []).length >= 3, true);
+  assert.match(dashboard, /JSON\.stringify\(\{ run: item\.researchRunId, service \}\)/);
+  assert.doesNotMatch(dashboard, /PUBLISH NOW|\/api\/owner\/approve-review/);
+  assert.doesNotMatch(read("../app/media-upload/MediaUploadForm.jsx"), /\/api\/owner\/approve-review/);
 });

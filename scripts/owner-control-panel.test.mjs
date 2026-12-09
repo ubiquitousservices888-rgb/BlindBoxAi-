@@ -53,36 +53,15 @@ test("action feed is owner-only and reads server-side GitHub status", () => {
   assert.match(actionsRoute, /run\?\.event === workflow\.event/);
 });
 
-test("Blue button dispatch is explicit owner action and never publishes", () => {
-  assert.match(panel, /BLUE LIVE VERIFY/);
-  assert.match(panel, /runBlueVerify/);
-  assert.match(panel, /fetch\("\/api\/owner\/blue-live-verify"/);
-  assert.match(panel, /method: "POST"/);
+test("control room cannot dispatch the retired owner diagnostic", () => {
+  assert.doesNotMatch(panel, /runBlueVerify|blue-live-verify/);
   assert.match(panel, /loadInFlight\.current/);
-  assert.match(panel, /blueDispatchPending/);
-  assert.match(blueDispatchRoute, /assertOwnerCode/);
-  assert.match(blueDispatchRoute, /VERCEL_ENV !== "production"/);
-  assert.match(blueDispatchRoute, /VERCEL_GIT_COMMIT_REF !== "main"/);
-  assert.match(blueDispatchRoute, /owner-blue-live-verify-once\.yml/);
-  assert.match(blueDispatchRoute, /JSON\.stringify\(\{ ref: "main" \}\)/);
-  assert.match(blueDispatchRoute, /OWNER_LOGIN/);
-  assert.match(githubOwner, /OWNER_LOGIN = "ubiquitousservices888-rgb"/);
-  assert.match(blueDispatchRoute, /tokenOwner\(token\)/);
-  assert.match(blueDispatchRoute, /allowOverwrite: false/);
-  assert.match(blueDispatchRoute, /blue-live-verify-lock/);
-  assert.match(blueDispatchRoute, /cleanupLock\(lockPath\)/);
-  const authGuard = blueDispatchRoute.indexOf("assertOwnerCode(ownerCode)");
-  const productionGuard = blueDispatchRoute.indexOf('process.env.VERCEL_ENV !== "production"');
-  const dispatchCall = blueDispatchRoute.indexOf("/dispatches");
-  assert.ok(authGuard >= 0 && authGuard < dispatchCall, "owner auth must run before GitHub dispatch");
-  assert.ok(productionGuard >= 0 && productionGuard < dispatchCall, "production/main gate must run before GitHub dispatch");
-  assert.match(blueDispatchRoute, /published: false/);
-  assert.doesNotMatch(blueDispatchRoute, /BUFFER_API_TOKEN|publish-approved-review|record_channel|action:\s*"claim"/);
+  assert.match(blueDispatchRoute, /status: 410/);
+  assert.doesNotMatch(blueDispatchRoute, /fetch\(|dispatches/);
 });
 
 test("GitHub owner routes share one security helper", () => {
   assert.match(actionsRoute, /github-owner\.mjs/);
-  assert.match(blueDispatchRoute, /github-owner\.mjs/);
   assert.match(githubOwner, /OWNER_PRIVATE_HEADERS/);
   assert.match(githubOwner, /ownerUnauthorized/);
   assert.match(githubOwner, /githubOwnerHeaders/);

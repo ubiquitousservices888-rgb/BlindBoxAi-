@@ -17,7 +17,7 @@ test("verified publication remains behind the owner production gate", () => {
   assert.match(workflow, /BUFFER_API_TOKEN/);
   assert.match(workflow, /BUFFER_ORGANIZATION_ID/);
   assert.match(workflow, /environment:\s*\n\s*name:\s*social-production/);
-  assert.match(workflow, /inputs\.publish_after_approval == true/);
+  assert.match(workflow, /publish-after-approval:\s*\n\s*if: \$\{\{ false \}\}/);
   assert.match(workflow, /action: "approve"/);
   assert.match(workflow, /Publish and verify YouTube/);
   assert.match(workflow, /Publish and verify TikTok/);
@@ -105,7 +105,7 @@ test("autonomous render handoff ffprobes canonical bytes before READY_FOR_REVIEW
   const publishJob = workflow.match(/\n  publish-after-approval:[\s\S]*$/)?.[0] ?? "";
   assert.match(
     publishJob,
-    /if:\s*needs\.render\.result == 'success' && github\.ref == 'refs\/heads\/main' && github\.event_name == 'workflow_dispatch' && inputs\.publish_after_approval == true/,
+    /publish-after-approval:\s*\n\s*if: \$\{\{ false \}\}/,
   );
   assert.match(publishJob, /environment:\s*\n\s*name:\s*social-production/);
   assert.match(publishJob, /action: "approve"/);

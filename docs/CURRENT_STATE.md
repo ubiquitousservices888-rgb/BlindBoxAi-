@@ -55,6 +55,19 @@ Do not use an old branch as evidence of current behavior.
 
 ## Canonical owner-reviewed video path
 
+Draft PR #344 contains the source cutover to native Buffer. The production
+change remains pending separate authorization, deployment and verification.
+The dashboard requests a YouTube or TikTok draft using an exact review run.
+The server loads signed clearance, current queue identity and the canonical
+tracked caption, verifies the media and destination, and acquires a durable
+claim before creating an unscheduled Buffer draft. The owner reviews and
+releases each destination in Buffer. Drafts and reconciliation requests carry
+no public playback or publication credit.
+
+Read [the native Buffer cutover runbook](native-buffer-ledger-migration.md)
+for the fail-closed activation gates. The following legacy inventory records
+the pre-cutover production topology and retained historical evidence.
+
 The current Supabase review-queue publisher is:
 
 `.github/workflows/publish-approved-reviews.yml`

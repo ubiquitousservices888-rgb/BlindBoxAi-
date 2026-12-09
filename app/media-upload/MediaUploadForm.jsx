@@ -126,20 +126,6 @@ async function stageForResearch({ accessCode, blob, title, file, metadata }) {
   return body;
 }
 
-async function approveVideo({ accessCode, videoUrl, researchRunId, reviewedTitle }) {
-  const response = await fetch("/api/owner/approve-review", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${accessCode}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ videoUrl, researchRunId, reviewedTitle, youtubeAudience: "not_made_for_kids" }),
-  });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body?.error || "Unable to approve this video.");
-  return body;
-}
-
 export default function MediaUploadForm() {
   const [accessCode, setAccessCode] = useState("");
   const [file, setFile] = useState(null);
@@ -151,7 +137,6 @@ export default function MediaUploadForm() {
   const [stagingPayload, setStagingPayload] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [approved, setApproved] = useState(false);
 
   async function retryStage() {
     if (!stagingPayload || !accessCode) return;
@@ -171,29 +156,12 @@ export default function MediaUploadForm() {
     }
   }
 
-  async function approveCurrentVideo() {
-    if (!result?.url || !accessCode || approved || busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      await approveVideo({ accessCode, videoUrl: result.url, researchRunId: stageResult?.researchRunId, reviewedTitle: stageResult?.title });
-      setApproved(true);
-      setStatus("approved");
-      setAccessCode("");
-    } catch (err) {
-      setError(normalizeUploadError(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function submit(event) {
     event.preventDefault();
     setError("");
     setResult(null);
     setStageResult(null);
     setStagingPayload(null);
-    setApproved(false);
 
     if (!file) return setError("Choose an MP4 video first.");
     if (file.type !== "video/mp4" && !file.name.toLowerCase().endsWith(".mp4")) return setError("Only MP4 video files are allowed.");
@@ -243,9 +211,7 @@ export default function MediaUploadForm() {
         ? "Authorizing free storage..."
         : status === "staging"
           ? "Staging research campaign..."
-          : status === "approved"
-            ? "Approved"
-            : progress >= 100
+          : progress >= 100
               ? "Finalizing public video URL..."
               : `Uploading ${progress}%`
     : status === "failed"
@@ -256,12 +222,12 @@ export default function MediaUploadForm() {
     <form onSubmit={submit} style={{ display: "grid", gap: 16 }}>
       <label style={{ display: "grid", gap: 6 }}>
         <strong>Owner upload code</strong>
-        <input type="password" autoComplete="off" value={accessCode} onChange={(event) => setAccessCode(event.target.value)} required disabled={busy || approved} style={{ padding: 12, fontSize: 16 }} />
+        <input type="password" autoComplete="off" value={accessCode} onChange={(event) => setAccessCode(event.target.value)} required disabled={busy} style={{ padding: 12, fontSize: 16 }} />
       </label>
 
       <label style={{ display: "grid", gap: 6 }}>
         <strong>Research title</strong>
-        <input type="text" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={100} disabled={busy || approved} placeholder="What Would You Pay? — Tanner Houck Rookie Auto Relic" style={{ padding: 12, fontSize: 16 }} />
+        <input type="text" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={100} disabled={busy} placeholder="What Would You Pay? — Tanner Houck Rookie Auto Relic" style={{ padding: 12, fontSize: 16 }} />
       </label>
 
       <label style={{ display: "grid", gap: 6 }}>
@@ -279,15 +245,14 @@ export default function MediaUploadForm() {
             setStageResult(null);
             setStagingPayload(null);
             setProgress(0);
-            setApproved(false);
           }}
           required
-          disabled={busy || approved}
+          disabled={busy}
           style={{ padding: 12 }}
         />
       </label>
 
-      {!stageResult && !approved ? <button type="submit" disabled={busy} style={{ padding: 14, fontSize: 16, fontWeight: 700 }}>{buttonLabel}</button> : null}
+      {!stageResult ? <button type="submit" disabled={busy} style={{ padding: 14, fontSize: 16, fontWeight: 700 }}>{buttonLabel}</button> : null}
 
       {busy ? <p aria-live="polite" style={{ margin: 0 }}>Keep this page open until the current step finishes.</p> : null}
       {error ? <p role="alert" style={{ color: "crimson" }}>{error}</p> : null}
@@ -298,16 +263,10 @@ export default function MediaUploadForm() {
           <p style={{ overflowWrap: "anywhere" }}><a href={result.url} target="_blank" rel="noreferrer">{result.url}</a></p>
           {stageResult ? (
             <>
-              <p><strong>Ready for owner review.</strong> Watch this exact MP4 before approving it.</p>
+              <p><strong>Ready for owner review.</strong> Review the exact MP4 before requesting a Buffer draft.</p>
               <video src={result.url} controls playsInline preload="metadata" style={{ width: "100%", maxWidth: 420, borderRadius: 10, background: "black" }} />
               <p>Research campaign: <code>{stageResult.campaignId}</code></p>
-              {!approved ? (
-                <button type="button" disabled={busy || !accessCode} onClick={approveCurrentVideo} style={{ padding: 14, fontWeight: 800, background: "#2563eb", color: "white", border: 0, borderRadius: 8 }}>
-                  BLUE APPROVE + LAUNCH
-                </button>
-              ) : (
-                <p role="status"><strong>APPROVED + LAUNCH DISPATCHED.</strong> YouTube and TikTok are now handled automatically. YouTube audience: not made for kids.</p>
-              )}
+              <p><a href="/owner-dashboard">Open owner dashboard</a></p>
             </>
           ) : stagingPayload ? (
             <>

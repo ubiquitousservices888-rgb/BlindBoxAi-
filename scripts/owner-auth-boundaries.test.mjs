@@ -7,7 +7,7 @@ import { assertOwnerCode, assertUploadCode } from "../lib/evidence.js";
 const freeUploadRoute = fs.readFileSync(new URL("../app/api/media/free-upload-ticket/route.js", import.meta.url), "utf8");
 const storageAuthRoute = fs.readFileSync(new URL("../app/api/owner/storage-auth/route.js", import.meta.url), "utf8");
 const stageReviewRoute = fs.readFileSync(new URL("../app/api/owner/stage-review/route.js", import.meta.url), "utf8");
-const approveReviewRoute = fs.readFileSync(new URL("../app/api/owner/approve-review/route.js", import.meta.url), "utf8");
+const nativeDraftRoute = fs.readFileSync(new URL("../app/api/owner/native-buffer-draft/route.js", import.meta.url), "utf8");
 const approveLaunchRoute = fs.readFileSync(new URL("../app/api/owner/approve-launch/route.js", import.meta.url), "utf8");
 const ebayConnectRoute = fs.readFileSync(new URL("../app/api/owner/ebay-connect/route.js", import.meta.url), "utf8");
 const controlAuthRoute = fs.readFileSync(new URL("../app/api/owner/control-auth/route.js", import.meta.url), "utf8");
@@ -60,11 +60,17 @@ test("only staging/upload routes contain the dual-code fallback", () => {
 });
 
 test("approval, launch, connect and revoke surfaces are owner-only and map failure to 401", () => {
-  for (const source of [approveReviewRoute, approveLaunchRoute, ebayConnectRoute, controlAuthRoute]) {
+  for (const source of [approveLaunchRoute, ebayConnectRoute, controlAuthRoute]) {
     assert.match(source, /assertOwnerCode/);
     assert.doesNotMatch(source, /assertUploadCode/);
     assert.match(source, /status:\s*401/);
   }
+});
+
+test("native draft route requires owner authentication", () => {
+  assert.match(nativeDraftRoute, /assertOwnerCode/);
+  assert.doesNotMatch(nativeDraftRoute, /assertUploadCode/);
+  assert.match(nativeDraftRoute, /reply\(\{ error: 'Unauthorized' \}, 401\)/);
 });
 
 test("upload credential is rejected by the checker used on privileged routes", () => {

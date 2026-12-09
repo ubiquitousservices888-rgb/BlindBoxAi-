@@ -17,3 +17,53 @@ Run fresh exact-head CI, including private disposable PostgreSQL concurrency, pr
 Only after independent clearance, exact production inventory, approved recovery plan and authorized deployment, use the Supabase CLI to generate a new migration version from the final reviewed candidate. Verify exact SQL bytes and migration history before applying once. Read back grants, RLS, roles and trigger after deployment. Do not create test rows in production or invoke Buffer during migration verification.
 
 Do not activate the writer until the legacy publisher is retired, trusted content provenance and account permissions are verified, and owner-native approval and public receipt verification are enforced. Never retry an ambiguous provider create, delete claim history, reset receipts or resurrect Blue dispatch. No live publication or revenue is established.
+
+
+## Cutover source in PR #344
+
+The owner dashboard sends an exact run ID and a single primary service
+to the owner-authenticated `/api/owner/native-buffer-draft` endpoint. The
+endpoint requires production main. The existing runtime loads signed
+reviewer decisions and clearance, verifies the current queue row and media
+hash, rebuilds the attributed caption and binds the pinned Buffer destination.
+A verified receipt means a manual notification draft is awaiting owner
+review. Review commercial disclosures and audience in Buffer and release
+each destination independently. Use the provider draft ID for reconciliation
+after an ambiguous send. Preserve all claims and historical records.
+
+The draft PR retires the legacy owner dispatch, direct video CLI writes,
+video publishing jobs and legacy Edge publishing actions in source. Old
+deployments, old source checkouts with credentials, reruns of old Actions
+revisions and the hosted Edge Functions need separate operational retirement.
+Drain in-flight runs before removing credentials, lock reactivation, revoke
+old publishing credentials and verify hosted retirement and production alias
+revision. Keep prior queue, feed and attribution evidence. Verify existing
+account permissions and native owner release without upgrading the plan.
+Production status remains unverified until the governed rollout. This draft
+branch has Vercel Git deployment disabled.
+
+Activation requires a separate Ed25519 operations signing authority.
+Configure its PEM public key as `BLINDBOX_NATIVE_RETIREMENT_PUBLIC_KEY`.
+`BLINDBOX_NATIVE_RETIREMENT_PROOF` is a JSON envelope with a JSON string
+`payload` and a base64url Ed25519 `signature` over its UTF-8 bytes. The
+payload has `version: 1`, the exact production Git `revision`,
+`issuedAt` and `expiresAt` timestamps spanning at most 24 hours, and true
+evidence fields `legacyDeploymentsDrained`, `legacyCliCredentialsRevoked`,
+`legacyWorkflowWritesLocked`, `legacyEdgeWritesRetired` and
+`nativeAccountAndOwnerReleaseVerified`. Renew after repeating the operational
+checks. The runtime also verifies disabled and quiescent legacy workflow
+state via `BLINDBOX_NATIVE_ACTIONS_READ_TOKEN`, including the old Blue diagnostic
+and autonomous video workflow. The fence compares production health to the
+exact running revision and requires fresh retirement markers from both
+hosted Edge Functions via read-only HEAD requests. The proof closes the activation window at
+expiry. Set a renewed proof on the same reviewed production revision. Keep the private key outside
+the application and keep the token read-only.
+
+Runtime configuration additionally requires `SUPABASE_SERVICE_ROLE_KEY`,
+`BLINDBOX_NATIVE_CLAIM_API_KEY`, `BLINDBOX_NATIVE_CLAIM_WRITER_TOKEN`,
+`BLINDBOX_NATIVE_BUFFER_TOKEN`, `BLINDBOX_NATIVE_BUFFER_ORGANIZATION_ID`,
+`BLINDBOX_NATIVE_YOUTUBE_ID`, `BLINDBOX_NATIVE_YOUTUBE_CHANNEL`,
+`BLINDBOX_NATIVE_TIKTOK_ID`, `BLINDBOX_NATIVE_TIKTOK_PROFILE`,
+`BLINDBOX_NATIVE_CLEARANCE_PUBLIC_KEY` and
+`BLINDBOX_NATIVE_REVIEWER_KEYS` (a JSON mapping of reviewer IDs to PEM public
+keys). Keep writer credentials and approval signing keys role-separated.

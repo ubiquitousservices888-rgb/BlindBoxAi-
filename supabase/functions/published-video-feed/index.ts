@@ -194,7 +194,13 @@ async function handlePublish(req: Request) {
 }
 
 Deno.serve(async (req: Request) => {
+  if (req.method === "HEAD") {
+    return new Response(null, {
+      status: 204,
+      headers: { "Cache-Control": "no-store", "X-BlindBox-Legacy-Publishing": "retired-v1" },
+    });
+  }
   if (req.method === "GET") return handleFeed();
-  if (req.method === "POST") return handlePublish(req);
+  if (req.method === "POST") return json({ error: "Legacy publication writes retired" }, 410);
   return json({ error: "Method not allowed" }, 405);
 });

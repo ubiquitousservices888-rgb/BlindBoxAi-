@@ -19,7 +19,7 @@ test("video rendering cannot bypass owner-gated Buffer publishing", () => {
   assert.match(workflow, /BUFFER_API_TOKEN/);
   assert.match(workflow, /ALLOW_MANUAL_VIDEO_RENDER:\s*"true"/);
   assert.match(workflow, /publish_after_approval:/);
-  assert.match(workflow, /inputs\.publish_after_approval == true/);
+  assert.match(workflow, /publish-after-approval:\s*\n\s*if: \$\{\{ false \}\}/);
   assert.match(workflow, /node scripts\/publish-approved-review-queue\.mjs/);
   assert.match(workflow, /youtube_audience:/);
   assert.match(workflow, /default: unreviewed/);

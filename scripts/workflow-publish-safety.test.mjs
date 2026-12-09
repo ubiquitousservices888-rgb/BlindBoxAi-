@@ -93,10 +93,8 @@ test("Hair Salon one-approval workflow is main-only, immutable, Supabase-backed,
 
   assert.match(text, /push:\s*\n\s+branches:\s*\[main\]/);
   assert.doesNotMatch(text, /^\s{2}workflow_dispatch:\s*$/m);
-  assert.equal(
-    (text.match(/^\s{4}if:\s*github\.ref == 'refs\/heads\/main'\s*$/gm) || []).length,
-    2,
-  );
+  assert.match(text, /prepare:[\s\S]*?if: \$\{\{ false \}\}/);
+  assert.match(text, /publish-after-owner-approval:\s*\n\s*if: \$\{\{ false \}\}/);
   assert.equal(
     (text.match(/^\s{10}ref:\s*\$\{\{ github\.sha \}\}\s*$/gm) || []).length,
     2,

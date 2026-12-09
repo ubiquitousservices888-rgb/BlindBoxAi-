@@ -108,5 +108,6 @@ test("publisher, owner route and approval card all use the shared caption builde
   assert.match(route, /\["ready_for_review", "approved"\]/);
   assert.match(dashboard, /caption_preview/);
   assert.match(dashboard, /What will post \(read-only\)/);
-  assert.match(dashboard, /!captionReady/);
+  const runtime = read("../lib/buffer-native-handoff.mjs");
+  assert.match(runtime, /buildCaption: buildReviewCaption/);
 });

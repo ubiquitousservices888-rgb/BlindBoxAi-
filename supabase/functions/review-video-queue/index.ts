@@ -532,21 +532,23 @@ async function complete(req: Request, body: any) {
   return json({ ok: true });
 }
 Deno.serve(async (req: Request) => {
+  if (req.method === "HEAD") {
+    return new Response(null, {
+      status: 204,
+      headers: { "Cache-Control": "no-store", "X-BlindBox-Legacy-Publishing": "retired-v1" },
+    });
+  }
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors() });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
   let body: any; try { body = await req.json(); } catch { return json({ error: "Invalid JSON" }, 400); }
   const action = clean(body?.action, 30);
   if (action === "stage") return stage(req, body);
   if (action === "list") return listReady(req, body);
-  if (action === "approve") return approve(req, body);
+  if (["approve", "claim", "repair_title", "record_submission", "record_channel", "release", "complete"].includes(action)) {
+    return json({ error: "Legacy review publishing retired" }, 410);
+  }
   if (action === "reject") return reject(req, body);
   if (action === "delete") return deleteReview(req, body);
   if (action === "peek") return peek(req, body);
-  if (action === "claim") return claim(req, body);
-  if (action === "repair_title") return repairTitle(req, body);
-  if (action === "record_submission") return recordSubmission(req, body);
-  if (action === "record_channel") return recordChannel(req, body);
-  if (action === "release") return release(req, body);
-  if (action === "complete") return complete(req, body);
   return json({ error: "Unknown action" }, 400);
 });
