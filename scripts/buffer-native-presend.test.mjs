@@ -60,23 +60,29 @@ function egressFixture() {
   // Synthetic credentials for the in-memory test double only; no real key or network.
   const apiKey = 'sb_publishable_disposable';
   const claimWriterToken = ['e30', Buffer.from(JSON.stringify({ role: 'blindboxai_native_claim_writer' })).toString('base64url'), 'fixture'].join('.');
-  const ledger = createBufferDraftLedger({ url: 'https://lazzdoadoqzrzlarerfx.supabase.co', apiKey, claimWriterToken, fetchImpl: async (target, init) => {
+  const lookupKey = ['e30', Buffer.from(JSON.stringify({ role: 'service_role' })).toString('base64url'), 'fixture'].join('.');
+  const ledger = createBufferDraftLedger({ url: 'https://lazzdoadoqzrzlarerfx.supabase.co', apiKey, claimWriterToken, lookupKey, fetchImpl: async (target, init) => {
     assert.equal(target.origin, 'https://lazzdoadoqzrzlarerfx.supabase.co');
     assert.equal(target.pathname, '/rest/v1/buffer_native_draft_claims');
-    assert.equal(init.headers.Authorization, 'Bearer ' + claimWriterToken);
-    assert.equal(init.headers.apikey, apiKey);
+    assert.equal(init.headers.Authorization, 'Bearer ' + (init.method === 'GET' ? lookupKey : claimWriterToken));
+    assert.equal(init.headers.apikey, init.method === 'GET' ? lookupKey : apiKey);
+    const authorization = init.headers['x-blindbox-claim-capability'];
+    if (init.method === 'GET') assert.equal(authorization, undefined);
+    else assert.match(authorization, /^[a-f0-9]{64}$/);
     assert.equal(init.redirect, 'error');
     events.push(init.method);
     const key = target.searchParams.get('claim_key')?.slice(3);
     if (init.method === 'GET') return Response.json(rows.has(key) ? [rows.get(key)] : []);
     const body = JSON.parse(init.body);
     if (init.method === 'POST') {
+      assert.equal(body.capability_hash, createHash('sha256').update(authorization).digest('hex'));
       if (rows.has(body.claim_key)) return Response.json([]);
       const row = { ...body, observed_post_id: null, confirmed: false };
       rows.set(body.claim_key, row);
       return Response.json([row]);
     }
     const row = rows.get(key);
+    if (!row || row.capability_hash !== createHash('sha256').update(authorization).digest('hex')) return Response.json([]);
     Object.assign(row, body);
     return Response.json([row]);
   } });

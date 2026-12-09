@@ -9,7 +9,8 @@ const key = 'a'.repeat(64), identity = 'b'.repeat(64);
 const apiKey = 'sb_publishable_disposable';
 const roleToken = role => ['e30', Buffer.from(JSON.stringify({ role })).toString('base64url'), 'fixture'].join('.');
 const claimWriterToken = roleToken('blindboxai_native_claim_writer');
-const credentials = { apiKey, claimWriterToken };
+const lookupKey = roleToken('service_role');
+const credentials = { apiKey, claimWriterToken, lookupKey };
 function server({ overlapFirstTwoPosts = false } = {}) {
   const rows = new Map();
   const calls = [];
@@ -20,16 +21,21 @@ function server({ overlapFirstTwoPosts = false } = {}) {
     assert.equal(target.origin, url);
     assert.equal(target.pathname, '/rest/v1/buffer_native_draft_claims');
     const headers = new Headers(init.headers);
-    assert.equal(headers.get('apikey'), apiKey);
-    assert.equal(headers.get('authorization'), 'Bearer ' + claimWriterToken);
+    const readOnly = init.method === 'GET';
+    assert.equal(headers.get('apikey'), readOnly ? lookupKey : apiKey);
+    assert.equal(headers.get('authorization'), 'Bearer ' + (readOnly ? lookupKey : claimWriterToken));
+    const authorization = headers.get('x-blindbox-claim-capability');
+    if (readOnly) assert.equal(authorization, null);
+    else assert.match(authorization ?? '', /^[a-f0-9]{64}$/);
     assert.equal(headers.get('content-type'), 'application/json');
     assert.equal(init.redirect, 'error');
     calls.push(init.method);
     const body = init.body && JSON.parse(init.body);
-    const reply = value => Response.json(value);
+    const reply = value => Response.json(value.map(({ capability_hash, ...publicRow }) => publicRow));
     if (init.method === 'POST') {
       assert.equal(init.headers.Prefer, 'resolution=ignore-duplicates,return=representation');
       assert.equal(q.get('on_conflict'), 'claim_key');
+      assert.equal(body.capability_hash, createHash('sha256').update(authorization).digest('hex'));
       if (overlapFirstTwoPosts && arrivals < 2) {
         arrivals++;
         assert.equal(rows.size, 0, 'both requests must arrive before either insert');
@@ -59,7 +65,7 @@ function server({ overlapFirstTwoPosts = false } = {}) {
           (typeof body.observed_post_id !== 'string' || !/^[A-Za-z0-9_-]{1,200}$/.test(body.observed_post_id)))) {
       return new Response('invalid ledger update value', { status: 400 });
     }
-    if (!row || q.get('identity') !== `eq.${row.identity}` || row.confirmed) return reply([]);
+    if (!row || row.capability_hash !== createHash('sha256').update(authorization).digest('hex') || q.get('identity') !== `eq.${row.identity}` || row.confirmed) return reply([]);
     if ('observed_post_id' in body && row.observed_post_id !== null && row.observed_post_id !== body.observed_post_id) return reply([]);
     if ('observed_post_id' in body && body.observed_post_id !== null && [...rows.values()].some(other => other !== row && other.observed_post_id === body.observed_post_id)) {
       return new Response('duplicate provider receipt', { status: 409 });
@@ -82,14 +88,21 @@ test('separate adapters share one claim; receipt cannot be overwritten or confir
   assert.equal(s.arrivals(), 2);
   assert.equal(outcomes.filter(x => x.acquired).length, 1);
   assert.equal(s.rows.size, 1);
-  assert.deepEqual(await b.claim({ key, identity: 'c'.repeat(64) }), { identity, acquired: false });
-  await a.observe({ key, identity, id: 'post_1' });
-  await assert.rejects(b.observe({ key, identity, id: 'post_2' }), /checkpoint/);
-  await assert.rejects(b.confirm({ key, identity: 'c'.repeat(64), id: 'post_1' }), /confirmation/);
-  await assert.rejects(b.confirm({ key, identity, id: 'post_2' }), /confirmation/);
-  await b.confirm({ key, identity, id: 'post_1' });
+  const winner = outcomes[0].acquired ? a : b;
+  const loser = outcomes[0].acquired ? b : a;
+  const authorization = outcomes.find(x => x.acquired).authorization;
+  assert.match(authorization, /^[a-f0-9]{64}$/);
+  assert.equal(outcomes.find(x => !x.acquired).authorization, undefined);
+  assert.deepEqual(await loser.claim({ key, identity: 'c'.repeat(64) }), { identity, acquired: false });
+  await winner.observe({ key, identity, id: 'post_1', authorization });
+  await assert.rejects(loser.observe({ key, identity, id: 'post_2', authorization: 'f'.repeat(64) }), /checkpoint/);
+  await assert.rejects(loser.confirm({ key, identity, id: 'post_1' }), /authorization/);
+  await assert.rejects(loser.confirm({ key, identity, id: 'post_1', authorization: 'f'.repeat(64) }), /confirmation/);
+  await assert.rejects(winner.confirm({ key, identity: 'c'.repeat(64), id: 'post_1', authorization }), /confirmation/);
+  await assert.rejects(winner.confirm({ key, identity, id: 'post_2', authorization }), /confirmation/);
+  await winner.confirm({ key, identity, id: 'post_1', authorization });
   assert.equal(s.rows.get(key).confirmed, true);
-  await assert.rejects(b.observe({ key, identity, id: 'post_1' }), /checkpoint/);
+  await assert.rejects(winner.observe({ key, identity, id: 'post_1', authorization }), /checkpoint/);
   assert.equal((await s.adapter().claim({ key, identity })).acquired, false);
 });
 
@@ -97,12 +110,16 @@ test('different claims cannot observe or confirm the same Buffer post ID', async
   const s = server();
   const a = s.adapter(), b = s.adapter();
   const otherKey = 'd'.repeat(64), otherIdentity = 'e'.repeat(64);
-  assert.equal((await a.claim({ key, identity })).acquired, true);
-  assert.equal((await b.claim({ key: otherKey, identity: otherIdentity })).acquired, true);
-  await a.observe({ key, identity, id: 'shared_post' });
-  await assert.rejects(b.observe({ key: otherKey, identity: otherIdentity, id: 'shared_post' }), /HTTP 409/);
-  await assert.rejects(b.confirm({ key: otherKey, identity: otherIdentity, id: 'shared_post' }), /confirmation/);
-  await a.confirm({ key, identity, id: 'shared_post' });
+  const ca = await a.claim({ key, identity });
+  const cb = await b.claim({ key: otherKey, identity: otherIdentity });
+  assert.equal(ca.acquired, true); assert.equal(cb.acquired, true);
+  assert.notEqual(ca.authorization, cb.authorization);
+  await assert.rejects(a.observe({ key: otherKey, identity: otherIdentity, id: 'wrong_scope', authorization: ca.authorization }), /checkpoint/);
+  await assert.rejects(a.confirm({ key: otherKey, identity: otherIdentity, id: 'wrong_scope', authorization: ca.authorization }), /confirmation/);
+  await a.observe({ key, identity, id: 'shared_post', authorization: ca.authorization });
+  await assert.rejects(b.observe({ key: otherKey, identity: otherIdentity, id: 'shared_post', authorization: cb.authorization }), /HTTP 409/);
+  await assert.rejects(b.confirm({ key: otherKey, identity: otherIdentity, id: 'shared_post', authorization: cb.authorization }), /confirmation/);
+  await a.confirm({ key, identity, id: 'shared_post', authorization: ca.authorization });
   assert.equal(s.rows.get(key).confirmed, true);
   assert.equal(s.rows.get(otherKey).observed_post_id, null);
   assert.equal(s.rows.get(otherKey).confirmed, false);
@@ -153,7 +170,7 @@ test('mock ledger rejects wrong endpoint and missing or incorrect authentication
 test('mock ledger enforces immutable fields and receipt-before-confirmation without state changes on rejection', async () => {
   const s = server();
   const a = s.adapter();
-  await a.claim({ key, identity });
+  const { authorization } = await a.claim({ key, identity });
   const patch = async (body, receipt = 'null') => {
     const target = new URL('/rest/v1/buffer_native_draft_claims', url);
     target.searchParams.set('claim_key', `eq.${key}`);
@@ -163,7 +180,7 @@ test('mock ledger enforces immutable fields and receipt-before-confirmation with
     return s.fetchImpl(target, {
       method: 'PATCH', redirect: 'error',
       headers: { apikey: apiKey, Authorization: 'Bearer ' + claimWriterToken,
-        'Content-Type': 'application/json', Prefer: 'return=representation' },
+        'Content-Type': 'application/json', Prefer: 'return=representation', 'x-blindbox-claim-capability': authorization },
       body: JSON.stringify(body),
     });
   };
@@ -187,8 +204,8 @@ test('mock ledger enforces immutable fields and receipt-before-confirmation with
     assert.equal((await patch(body)).status, 409);
     assert.deepEqual(s.rows.get(key), before);
   }
-  await a.observe({ key, identity, id: 'post_1' });
-  await a.confirm({ key, identity, id: 'post_1' });
+  await a.observe({ key, identity, id: 'post_1', authorization });
+  await a.confirm({ key, identity, id: 'post_1', authorization });
   const confirmed = structuredClone(s.rows.get(key));
   assert.deepEqual(confirmed, { ...before, observed_post_id: 'post_1', confirmed: true });
   assert.equal((await patch({ confirmed: false }, 'post_1')).status, 200);
