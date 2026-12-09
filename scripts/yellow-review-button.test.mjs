@@ -27,10 +27,10 @@ const jsonResponse = (body, status = 200) => ({
   json: async () => body,
 });
 
-test("staged videos have watch and per-video approval controls", () => {
-  assert.match(uploadPage, /BLUE APPROVE \+ LAUNCH/);
+test("staged videos have watch and per-destination draft controls", () => {
+  assert.doesNotMatch(uploadPage, /BLUE APPROVE \+ LAUNCH/);
   assert.match(uploadPage, /<video src=\{result\.url\}/);
-  assert.match(uploadPage, /\/api\/owner\/approve-review/);
+  assert.match(dashboard, /\/api\/owner\/native-buffer-draft/);
   assert.doesNotMatch(uploadPage, /APPROVE & LAUNCH ALL READY VIDEOS/);
   assert.match(dashboard, /WATCH VIDEO/);
   assert.match(dashboard, /#facc15/);
@@ -75,11 +75,11 @@ test("legacy protected manual workflow remains available", () => {
   assert.match(reviewedUploadPublisher, /createReviewBufferPublisher/);
   assert.match(reviewedUploadPublisher, /youtubeCategoryId:\s*"17"/);
   assert.match(legacyWorkflow, /youtube_audience:/);
-  assert.match(reviewedUploadPublisher, /Owner must select the YouTube Made-for-Kids audience decision/);
+  assert.match(reviewedUploadPublisher, /Legacy video publishing retired/);
   assert.match(reviewedUploadPublisher, /youtubeMadeForKids: channel === "youtube"/);
 });
 
-test("manual upload script parses and rejects an unreviewed YouTube audience before network access", () => {
+test("manual upload script refuses legacy publication before network access", () => {
   const script = new URL("./publish-reviewed-upload.mjs", import.meta.url).pathname;
   const result = spawnSync(process.execPath, [script], {
     encoding: "utf8",
@@ -92,7 +92,7 @@ test("manual upload script parses and rejects an unreviewed YouTube audience bef
     },
   });
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /Owner must select the YouTube Made-for-Kids audience decision/);
+  assert.match(result.stderr, /Legacy video publishing retired/);
   assert.doesNotMatch(result.stderr, /SyntaxError|fetch failed/);
 });
 
@@ -120,31 +120,13 @@ test("public video titles auto-repair launch-blocking names without inventing pr
   assert.throws(() => requirePublicVideoTitle("IMG_20260919_123456.MOV"), /must describe the video/);
 });
 
-test("Blue approval binds launch to the exact queue row and permits blank title repair", () => {
-  assert.match(dashboard, /researchRunId/);
-  assert.match(dashboard, /JSON\.stringify\(\{ videoUrl, researchRunId, reviewedTitle, youtubeAudience:/);
-  assert.match(uploadPage, /researchRunId: stageResult\?\.researchRunId/);
-  assert.doesNotMatch(uploadPage, /maxLength=\{100\} required/);
-  assert.match(approvalRoute, /\^rv-\[a-f0-9\]\{16\}\$/);
-  assert.match(approvalRoute, /Choose the YouTube audience before approval/);
-  assert.match(approvalRoute, /result\?\.research_run_id.*researchRunId/);
-  assert.match(queuedWorkflow, /environment:\s*\n\s*name:\s*social-production/);
-  assert.match(queuedWorkflow, /group:\s*publish-approved-review-videos-\$\{\{ inputs\.research_run_id \}\}/);
-});
-
-test("new queue publishing requires explicit approval before Buffer publishing", () => {
-  assert.match(stageRoute, /review-video-queue/);
+test("native handoff selects the exact run and destination and retires the legacy approval route", () => {
+  assert.match(dashboard, /JSON\.stringify\(\{ run: item\.researchRunId, service \}\)/);
+  assert.doesNotMatch(uploadPage, /\/api\/owner\/approve-review/);
+  assert.match(approvalRoute, /status: 410/);
+  assert.doesNotMatch(approvalRoute, /fetch\(|dispatchApprovedReviewPublication/);
+  assert.match(queuedWorkflow, /publish-approved:\s*\n\s*if: \$\{\{ false \}\}/);
   assert.match(stageRoute, /action:\s*"stage"/);
-  assert.match(approvalRoute, /review-video-queue/);
-  assert.match(approvalRoute, /action:\s*"approve"/);
-  assert.match(approvalRoute, /dispatchApprovedReviewPublication/);
-  assert.match(queuedWorkflow, /id-token:\s*write/);
-  assert.match(queuedWorkflow, /publish-approved-review-queue\.mjs/);
-  assert.match(queuedPublisher, /action:\s*dryRun\s*\?\s*"peek"\s*:\s*"claim"/);
-  assert.match(queuedPublisher, /createReviewBufferPublisher/);
-  assert.match(queuedPublisher, /buildReviewCaption\(item, channel, publicTitle\)/);
-  assert.match(fs.readFileSync(new URL("../lib/review-caption.mjs", import.meta.url), "utf8"), /caption\.includes\(DISCLOSURE\)/);
-  assert.match(queuedPublisher, /blindboxai-review-publisher/);
 });
 
 test("review publisher sends required YouTube metadata while omitting metadata for non-YouTube channels", async () => {
@@ -433,23 +415,12 @@ test("a failed status check is not reported as a refused approval", async () => 
   assert.equal(error.runCancelled, true);
 });
 
-test("approval route tells the owner why publishing did not start and that nothing was posted", () => {
-  assert.match(approvalRoute, /nothing was posted/);
-  assert.match(approvalRoute, /could not confirm whether publishing started/);
-  assert.match(approvalRoute, /approvalCertainlyNotGiven === true/);
-  assert.match(approvalRoute, /runUrl/);
-  assert.match(approvalRoute, /left alone so a publish that already started is not cut off/);
-  assert.match(approvalRoute, /launchError\?\.ownerMessage/);
-  assert.match(approvalRoute, /runCancelled/);
-});
-
-test("dashboard source: disabled Blue and Publish buttons are grey and render their reason beside the button", () => {
-  assert.match(dashboard, /onClick=\{\(\) => approveReviewVideo\([^)]*\)\} disabled=\{blueDisabled\} style=\{\{[^}]*background: blueDisabled \? "#64748b" : "#2563eb"/);
-  assert.match(dashboard, /onClick=\{\(\) => publishApprovedVideo\(item\)\} disabled=\{publishDisabled\} style=\{\{[^}]*background: publishDisabled \? "#64748b" : "#2563eb"/);
-  assert.match(dashboard, /\{blueBlockedReason \? <p role="note"[^>]*>\{blueBlockedReason\}<\/p> : null\}/);
-  assert.match(dashboard, /\{publishBlockedReason \? <p role="note"[^>]*>\{publishBlockedReason\}<\/p> : null\}\s*<button type="button" onClick=\{\(\) => publishApprovedVideo/);
-  assert.match(dashboard, /captionBlockedReason\(item\)/);
-  assert.match(dashboard, /another video is being approved/);
+test("dashboard gates drafts on playback and keeps release in Buffer", () => {
+  assert.match(dashboard, /disabled=\{!playbackPassed \|\|/);
+  assert.match(dashboard, /AWAITING_OWNER/);
+  assert.match(dashboard, /data\.published !== false/);
+  assert.match(dashboard, /release it in Buffer/);
+  assert.doesNotMatch(dashboard, /approveReviewVideo|publishApprovedVideo/);
 });
 
 test("successful queued publishing is linked into the public homepage feed", () => {

@@ -53,7 +53,7 @@ function fixture(t) {
     "",
   ].join("\n"));
   write(root, "docs/autonomous-video-pipeline.md", "Documentation status: ACTIVE SPECIALIST\n");
-  write(root, "docs/daily-product-pipeline.md", "Documentation status: ACTIVE SPECIALIST\n");
+  write(root, "docs/daily-product-pipeline.md", "Documentation status: STAGING AND VALIDATION ONLY\n");
   write(root, "docs/labubu-buffer-automation.md", "Documentation status: ACTIVE SPECIALIST\n");
   return root;
 }

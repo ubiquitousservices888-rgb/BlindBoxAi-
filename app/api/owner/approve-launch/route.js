@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 
 import { assertOwnerCode } from "../../../../lib/evidence";
-import { approveAllLaunchReadyVideos } from "../../../../lib/owner-batch-approval.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,28 +27,8 @@ export async function POST(request) {
     return unauthorized();
   }
 
-  const githubToken = String(process.env.GITHUB_OWNER_APPROVAL_TOKEN ?? "").trim();
-  if (!githubToken) {
-    return NextResponse.json(
-      {
-        error: "One-click launch is not configured yet.",
-        required: "GITHUB_OWNER_APPROVAL_TOKEN",
-      },
-      { status: 503, headers: PRIVATE_HEADERS },
-    );
-  }
-
-  try {
-    const result = await approveAllLaunchReadyVideos({ token: githubToken });
-    return NextResponse.json(result, { headers: PRIVATE_HEADERS });
-  } catch (error) {
-    console.error("owner_batch_approval_failed", {
-      message: error instanceof Error ? error.message : "Unknown approval error",
-      status: Number.isInteger(error?.status) ? error.status : undefined,
-    });
-    return NextResponse.json(
-      { error: "Unable to approve launch-ready jobs." },
-      { status: 502, headers: PRIVATE_HEADERS },
-    );
-  }
+  return NextResponse.json(
+    { error: "Legacy batch launch retired. Review drafts in Buffer." },
+    { status: 410, headers: PRIVATE_HEADERS },
+  );
 }

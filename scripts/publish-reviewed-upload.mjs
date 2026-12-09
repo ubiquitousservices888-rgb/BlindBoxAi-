@@ -83,6 +83,8 @@ async function recordPublishedVideo({ title, videoUrl, researchRunId, results, f
   return payload;
 }
 
+const dryRun = /^(?:1|true|yes)$/i.test(String(process.env.DRY_RUN ?? ""));
+if (!dryRun) throw new Error("Legacy video publishing retired");
 const videoUrl = validateVideoUrl(process.env.REVIEWED_VIDEO_URL);
 const researchRunId = required(process.env.RESEARCH_RUN_ID, "RESEARCH_RUN_ID");
 if (!/^rv-[a-f0-9]{16}$/.test(researchRunId)) throw new Error("RESEARCH_RUN_ID is invalid");
@@ -99,7 +101,6 @@ const channels = [...new Set(String(process.env.VIDEO_CHANNELS ?? "youtube,tikto
   .filter(Boolean))];
 if (!channels.length) throw new Error("VIDEO_CHANNELS must contain at least one service");
 
-const dryRun = /^(?:1|true|yes)$/i.test(String(process.env.DRY_RUN ?? ""));
 if (dryRun) console.log("REVIEWED_UPLOAD_DRY_RUN: true");
 const youtubeAudience = String(process.env.YOUTUBE_AUDIENCE ?? "unreviewed");
 if (!dryRun && channels.includes("youtube") && !["made_for_kids", "not_made_for_kids"].includes(youtubeAudience)) {

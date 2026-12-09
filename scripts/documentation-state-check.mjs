@@ -86,7 +86,7 @@ if (manual !== null && !/^[ \t]*VIDEO_CHANNELS:[ \t]*\$\{\{[ \t]*vars\.VIDEO_CHA
 }
 
 requireMatch("docs/autonomous-video-pipeline.md", /Documentation status: ACTIVE SPECIALIST/, "must identify itself as a specialist path");
-requireMatch("docs/daily-product-pipeline.md", /Documentation status: ACTIVE SPECIALIST/, "must identify itself as a specialist path");
+requireMatch("docs/daily-product-pipeline.md", /Documentation status: STAGING AND VALIDATION ONLY/, "must identify its retired publication status");
 requireMatch("docs/labubu-buffer-automation.md", /Documentation status: ACTIVE SPECIALIST/, "must identify itself as a specialist path");
 
 if (failures.length) {

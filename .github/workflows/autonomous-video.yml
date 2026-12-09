@@ -8,12 +8,12 @@ on:
   workflow_dispatch:
     inputs:
       publish_after_approval:
-        description: "After staging, allow the protected owner-approval publish job to become eligible"
+        description: "Retired compatibility input. Publication is handled in native Buffer."
         required: true
         default: false
         type: boolean
       youtube_audience:
-        description: "Owner's audience decision for this exact YouTube video"
+        description: "Retired compatibility input. YouTube audience is set in signed review evidence."
         required: true
         default: unreviewed
         type: choice
@@ -405,8 +405,8 @@ jobs:
           retention-days: 30
 
   publish-after-approval:
+    if: ${{ false }} # Legacy video publishing retired.
     name: Owner approval → verified public publish
-    if: needs.render.result == 'success' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish_after_approval == true
     needs: render
     runs-on: ubuntu-latest
     environment:

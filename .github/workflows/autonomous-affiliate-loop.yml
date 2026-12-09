@@ -105,7 +105,7 @@ jobs:
   publish:
     name: Publish staged candidate after production approval
     needs: stage
-    if: ${{ needs.stage.outputs.has_candidate == 'true' }}
+    if: ${{ false }} # Legacy Buffer image publishing retired.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: social-production
