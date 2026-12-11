@@ -20,7 +20,7 @@ export default function OwnerDashboardPage() {
       <section style={{ border: "2px solid currentColor", borderRadius: 12, padding: 16, margin: "18px 0" }}>
         <strong>Video upload</strong>
         <p style={{ lineHeight: 1.6 }}>
-          Use the signed-storage uploader below; the video returns here for the same WATCH and owner APPROVE gate.
+          Use the signed-storage uploader to prepare media for review. Publishing requires the verified native Buffer review and release process; uploading alone does not publish a video.
         </p>
         <Link href="/media-upload" style={{ display: "inline-block", padding: "13px 16px", borderRadius: 10, background: "#facc15", color: "#111827", fontWeight: 800, textDecoration: "none" }}>
           UPLOAD NEW REVIEW VIDEO
