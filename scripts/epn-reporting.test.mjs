@@ -334,7 +334,8 @@ test("data freshness comes from dated provider activity rather than import time"
 test("valid empty EPN transaction details report zero without creating revenue evidence", () => {
   const header = "Transaction ID,Day,Clicks,Earnings (USD)";
   for (const csv of [header, `\uFEFF${header}\r\nTotal,,0,$0\r\n`]) {
-    const report = parseEpnReportCsv(csv);
+    assert.throws(() => parseEpnReportCsv(csv), /requires transaction data rows/);
+    const report = parseEpnReportCsv(csv, { allowEmptyDiagnostic: true });
     assert.equal(report.reportType, "transaction_detail");
     for (const key of ["rowsParsed", "orders", "earnings", "networkClicks", "providerTransactionsParsed"]) {
       assert.equal(report[key], 0, key);
