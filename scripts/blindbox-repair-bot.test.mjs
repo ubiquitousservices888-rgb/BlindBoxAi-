@@ -11,8 +11,8 @@ test('missing exact-figure gate is a release failure', () => {
   assert.equal(report.failed, 1);
   assert.equal(report.checks[0].ok, false);
 });
-test('reviewed exact-figure gate passes', () => {
-  const resolver = resolverBase + 'const eligibleFigure=evaluateAffiliateEligibility(series).verifiedMarketRecords.find(x=>x.figure===figure.name);';
+test('explicit unreviewed identity guard passes', () => {
+  const resolver = resolverBase + 'if (figureHasUnreviewedIdentity(figure)) return { status: 409, target: null, reason: "figure-needs-review" };';
   assert.equal(diagnoseEpn({resolver,eligibility,outbound}).failed, 0);
 });
 test('unreviewed data protection cannot be silently removed', () => {
