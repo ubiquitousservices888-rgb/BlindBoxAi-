@@ -129,14 +129,16 @@ export default async function SeriesPage({ params, searchParams }) {
                   )}
                 </td>
                 <td>
-                  <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                    <a className="ebay" href={ebayOutboundPath(s.slug, f.name, "active", attribution)} target="_blank" rel="sponsored nofollow noopener">
-                      Shop active listings on eBay ↗
-                    </a>
-                    <a className="ebay" href={ebayOutboundPath(s.slug, f.name, "sold", attribution)} target="_blank" rel="sponsored nofollow noopener">
-                      Check completed sales on eBay ↗
-                    </a>
-                  </div>
+                  {verified
+                    ? <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                        <a className="ebay" href={ebayOutboundPath(s.slug, f.name, "active", attribution)} target="_blank" rel="sponsored nofollow noopener">
+                          Shop active listings on eBay ↗
+                        </a>
+                        <a className="ebay" href={ebayOutboundPath(s.slug, f.name, "sold", attribution)} target="_blank" rel="sponsored nofollow noopener">
+                          Check completed sales on eBay ↗
+                        </a>
+                      </div>
+                    : <span className="nodata">Listing links unavailable until figure evidence is reviewed</span>}
                 </td>
               </tr>;
             })}
