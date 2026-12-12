@@ -182,14 +182,14 @@ export default function RevenueSummaryClient() {
 
   return <div style={{ display: "grid", gap: 18 }}>
     <section style={{ border: "2px solid currentColor", borderRadius: 14, padding: 18 }}>
-      <h2 style={{ marginTop: 0 }}>Earnings at a glance</h2>
+      <h2 style={{ marginTop: 0 }}>Verified business results</h2>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
         <Stat label="Today" value={money(combinedToday, UNAVAILABLE_IN_REPORT)} />
         <Stat label="Last 7 days" value={money(combinedWeek, UNAVAILABLE_IN_REPORT)} />
         <Stat label="This month" value={money(combinedMonth, UNAVAILABLE_IN_REPORT)} />
         <Stat label="Confirmed report period" value={money(combinedReport, UNAVAILABLE_IN_REPORT)} />
       </div>
-      <p style={{ opacity: 0.75 }}>Confirmed earnings only. Missing data is shown as unavailable; a real reported zero remains $0. Combined totals are shown only when both networks have report values.</p>
+      <p style={{ opacity: 0.75 }}>Verified provider-report results only. Missing data stays unavailable rather than becoming $0. A provider-reported zero remains $0. Combined totals appear only when both networks have report values; commissions are not bank payouts or net profit.</p>
     </section>
 
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12 }}>
@@ -214,6 +214,9 @@ export default function RevenueSummaryClient() {
           <p style={{ opacity: 0.75 }}>Data window: {epnLive.startDate} through {epnLive.endDate}. This does not prove a payout or all-time earnings.</p>
         </div> : null}
       </div>
+      <details style={{ marginTop: 12 }}>
+        <summary style={{ cursor: "pointer", fontWeight: 700 }}>Internal reporting diagnostics and reconciliation</summary>
+        <div style={{ paddingTop: 12 }}>
       <p><strong>eBay:</strong> {epn.status || "Not connected"}</p>
       {epn.warning ? <p role="status"><strong>Report warning:</strong> {epn.warning}</p> : null}
       {epn.matchedClicks != null ? <p>BlindBoxAI-tagged EPN clicks (not revenue): {numberOrStatus(epn.matchedClicks)}</p> : null}
@@ -223,6 +226,8 @@ export default function RevenueSummaryClient() {
       <p style={{ opacity: 0.8 }}>{amazon.payoutTiming}</p>
       {epn.importedAt ? <p style={{ opacity: 0.7 }}>Last eBay report sync: {new Date(epn.importedAt).toLocaleString()}</p> : null}
       {amazon.importedAt ? <p style={{ opacity: 0.7 }}>Last Amazon report import: {new Date(amazon.importedAt).toLocaleString()}</p> : null}
+        </div>
+      </details>
     </section>
 
     <section style={{ border: "1px solid currentColor", borderRadius: 12, padding: 16 }}>
