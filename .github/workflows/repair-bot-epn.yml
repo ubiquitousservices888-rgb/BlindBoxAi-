@@ -16,14 +16,22 @@ jobs:
         run: |
           node --check scripts/blindbox-repair-bot.mjs
           node --check scripts/blindbox-repair-bot.test.mjs
+          node --check scripts/epn-product-handoff-audit.mjs
+          node --check scripts/epn-product-handoff-audit.test.mjs
+          node --check scripts/blindbox-repair-bot-fix.mjs
+          node --check scripts/blindbox-repair-bot-fix.test.mjs
       - name: Run repair bot and EPN guard tests
-        run: node --test scripts/blindbox-repair-bot.test.mjs scripts/epn-figure-guard.test.mjs
+        run: node --test scripts/blindbox-repair-bot.test.mjs scripts/epn-figure-guard.test.mjs scripts/blindbox-repair-bot-fix.test.mjs scripts/epn-product-handoff-audit.test.mjs
       - name: Run EPN source diagnostic
         run: node scripts/blindbox-repair-bot.mjs . repair-bot-results.json
+      - name: Audit exact product handoffs offline
+        run: node scripts/epn-product-handoff-audit.mjs product-handoff-results.json
       - name: Upload diagnostic evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: blindboxai-epn-diagnostics
-          path: repair-bot-results.json
+          path: |
+            repair-bot-results.json
+            product-handoff-results.json
           if-no-files-found: warn
