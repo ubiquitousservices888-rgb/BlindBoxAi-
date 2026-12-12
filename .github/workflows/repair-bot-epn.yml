@@ -1,4 +1,4 @@
-name: BlindBoxAI Repair Bot - EPN read-only
+name: BlindBoxAI Repair Bot - EPN repairs
 on:
   workflow_dispatch:
 permissions:
@@ -16,9 +16,9 @@ jobs:
         run: |
           node --check scripts/blindbox-repair-bot.mjs
           node --check scripts/blindbox-repair-bot.test.mjs
-      - name: Run repair bot unit tests
-        run: node --test scripts/blindbox-repair-bot.test.mjs
-      - name: Run read-only EPN source diagnostic
+      - name: Run repair bot and EPN guard tests
+        run: node --test scripts/blindbox-repair-bot.test.mjs scripts/epn-figure-guard.test.mjs
+      - name: Run EPN source diagnostic
         run: node scripts/blindbox-repair-bot.mjs . repair-bot-results.json
       - name: Upload diagnostic evidence
         if: always()
