@@ -1,0 +1,29 @@
+name: BlindBoxAI Repair Bot - EPN read-only
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  epn-diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check repair bot syntax
+        run: |
+          node --check scripts/blindbox-repair-bot.mjs
+          node --check scripts/blindbox-repair-bot.test.mjs
+      - name: Run repair bot unit tests
+        run: node --test scripts/blindbox-repair-bot.test.mjs
+      - name: Run read-only EPN source diagnostic
+        run: node scripts/blindbox-repair-bot.mjs . repair-bot-results.json
+      - name: Upload diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: blindboxai-epn-diagnostics
+          path: repair-bot-results.json
+          if-no-files-found: warn
