@@ -141,9 +141,15 @@ test("all eBay outbound routes still redirect when the shared classifier throws"
 
   for (const routeCase of cases) {
     const response = await routeCase.handler(routeCase.request);
-    assertTrackedEbayRedirect(response);
+    if (routeCase.name === "series route") {
+      // Source fixture is explicitly needsReview=true; buyer redirect must fail closed.
+      assert.equal(response.status, 409);
+      assert.equal(response.headers.get("location"), null);
+    } else {
+      assertTrackedEbayRedirect(response);
+    }
   }
-  assert.equal(recordedClicks, 4, "valid redirects schedule mocked telemetry");
+  assert.equal(recordedClicks, 3, "only approved-path redirects schedule mocked telemetry");
   assert.equal(browseCalls, 2, "two legitimate live-item lookups occurred");
   for (const classification of ["bot", "prefetch", "head"]) {
     classifierMode = classification;
