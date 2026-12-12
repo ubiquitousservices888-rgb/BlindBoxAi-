@@ -1,0 +1,52 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { inspectProductHandoff, inspectCatalog } from "./epn-product-handoff-audit.mjs";
+
+const fixture = { slug:"labubu-fixture", name:"Collection", brand:"POP MART", figures:[
+  {name:"Figure Alpha", needsReview:false},
+  {name:"ADD_REMAINING_FIGURES", needsReview:true},
+] };
+
+test("exact product search preserves figure identity and EPN attribution in both views", () => {
+  const original = process.env.NEXT_PUBLIC_EPN_CAMPID;
+  process.env.NEXT_PUBLIC_EPN_CAMPID = "5339000000";
+  try {
+    for (const kind of ["active","sold"]) {
+      const output=inspectProductHandoff({series:fixture,figure:fixture.figures[0],kind});
+      assert.equal(output.ok,true,JSON.stringify(output));
+      assert.equal(output.classification,"verified-offline-search-link");
+    }
+  } finally {
+    if (original === undefined) delete process.env.NEXT_PUBLIC_EPN_CAMPID;
+    else process.env.NEXT_PUBLIC_EPN_CAMPID=original;
+  }
+});
+test("placeholder products do not produce merchant redirects", () => {
+  const original = process.env.NEXT_PUBLIC_EPN_CAMPID;
+  process.env.NEXT_PUBLIC_EPN_CAMPID="5339000000";
+  try {
+    const output=inspectProductHandoff({series:fixture,figure:fixture.figures[1]});
+    assert.equal(output.ok,true,JSON.stringify(output));
+    assert.equal(output.status,409);
+  } finally {
+    if(original===undefined) delete process.env.NEXT_PUBLIC_EPN_CAMPID; else process.env.NEXT_PUBLIC_EPN_CAMPID=original;
+  }
+});
+test("wrong product target must fail rather than count as valid", () => {
+  const output=inspectProductHandoff({series:fixture,figure:fixture.figures[0],resolver:()=>({
+    status:302,target:"https://www.ebay.com/sch/i.html?_nkw=Wrong+Item&campid=5339000000&customid=wrong",customId:"wrong"
+  })});
+  assert.equal(output.ok,false);
+  assert.equal(output.classification,"identity-or-tracking-mismatch");
+});
+test("bad figure destinations fail closed and catalog audit covers active plus sold", () => {
+  const output=inspectProductHandoff({series:fixture,figure:fixture.figures[0],resolver:()=>({status:503,target:null,reason:"epn-tracking-unavailable"})});
+  assert.equal(output.ok,false);
+  const old=process.env.NEXT_PUBLIC_EPN_CAMPID;
+  process.env.NEXT_PUBLIC_EPN_CAMPID="5339000000";
+  try {
+    const report=inspectCatalog([fixture]);
+    assert.equal(report.tested,4);
+    assert.equal(report.failed,0,JSON.stringify(report.results));
+  } finally {if(old===undefined)delete process.env.NEXT_PUBLIC_EPN_CAMPID;else process.env.NEXT_PUBLIC_EPN_CAMPID=old;}
+});
