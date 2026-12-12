@@ -5,6 +5,8 @@ import test from "node:test";
 const page = readFileSync(new URL("../app/series/[slug]/page.jsx", import.meta.url), "utf8");
 
 test("the paired active offer anchor precedes the paired sold-research anchor", () => {
+  assert.match(page, /\{verified\s*\?\s*<div/);
+  assert.match(page, /Listing links unavailable until figure evidence is reviewed/);
   const block = page.match(/<div style=\{\{ display: "flex", flexDirection: "column", gap: "6px" \}\}>([\s\S]*?)<\/div>/)?.[1];
   assert.ok(block, "the two merchant CTAs must share a table-cell container");
   assert.equal(block.match(/<a className="ebay"/g)?.length, 2);
