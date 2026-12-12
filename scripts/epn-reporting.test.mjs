@@ -330,3 +330,30 @@ test("data freshness comes from dated provider activity rather than import time"
   assert.equal(report.dataThrough, "2026-09-20");
   assert.equal(report.importedAt, "2026-10-23T13:00:00.000Z");
 });
+
+test("valid empty EPN transaction details report zero without creating revenue evidence", () => {
+  const header = "Transaction ID,Day,Clicks,Earnings (USD)";
+  for (const csv of [header, `\uFEFF${header}\r\nTotal,,0,$0\r\n`]) {
+    assert.throws(() => parseEpnReportCsv(csv), /requires transaction data rows/);
+    const report = parseEpnReportCsv(csv, { allowEmptyDiagnostic: true });
+    assert.equal(report.reportType, "transaction_detail");
+    for (const key of ["rowsParsed", "orders", "earnings", "networkClicks", "providerTransactionsParsed"]) {
+      assert.equal(report[key], 0, key);
+    }
+    assert.deepEqual(report.evidence, []);
+    assert.deepEqual(report.daily, []);
+  }
+});
+
+test("empty detail handling rejects malformed, summary, non-USD and invalid financial data", () => {
+  for (const [csv, expected] of [
+    ["", /header row/],
+    ["Transaction ID,Day", /Earnings or Commission/],
+    ["Day,Clicks,Earnings\n", /transaction IDs/],
+    ["Transaction ID,Day,Earnings (EUR)\n", /USD/],
+    ['Transaction ID,Earnings"', /malformed quoted field/],
+    ["Transaction ID,Day,Earnings\ntx-a,2026-12-11,invalid", /no usable USD/],
+  ]) {
+    assert.throws(() => parseEpnReportCsv(csv), expected);
+  }
+});
