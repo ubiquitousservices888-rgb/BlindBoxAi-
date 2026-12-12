@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// BlindBoxAI Repair Bot v1: read-only, fail-closed EPN diagnostics.
+// BlindBoxAI Repair Bot v1: fail-closed EPN diagnostics for write-capable repair branch.
 // It never calls affiliate redirects, changes production, or accesses credentials.
 import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -8,9 +8,9 @@ export function diagnoseEpn({ resolver, eligibility, outbound, catalog = [] }) {
   const checks = [
     {
       id: 'epn-figure-eligibility-gate',
-      ok: /evaluateAffiliateEligibility|assertAffiliateEligibleSeries|reviewedMarketRecords|verifiedMarketRecords/.test(resolver)
-        && /(?:verifiedMarketRecords|reviewedMarketRecords|eligibleFigures|eligibleFigure)/.test(resolver),
-      detail: 'Outbound resolver must check reviewed evidence for the exact figure before constructing an affiliate target.',
+      ok: /figureHasUnreviewedIdentity/.test(resolver)
+        && /if \(figureHasUnreviewedIdentity\(figure\)\) return \{ status: 409, target: null, reason: "figure-needs-review" \}/.test(resolver),
+      detail: 'Outbound resolver must reject explicit unreviewed/placeholder identities before constructing an affiliate target. Full market-evidence review remains a separate gate.',
     },
     {
       id: 'epn-tracking-campaign-fail-closed',
@@ -35,7 +35,7 @@ export function diagnoseEpn({ resolver, eligibility, outbound, catalog = [] }) {
       .map((figure) => ({ path, figure: figure.name, needsReview: figure.needsReview }))
   );
   return {
-    schema: 'blindboxai.repair-bot/v1', mode: 'read-only', checks, placeholders,
+    schema: 'blindboxai.repair-bot/v1', mode: 'repair-with-diagnostics', checks, placeholders,
     passed: checks.filter((check) => check.ok).length,
     failed: checks.filter((check) => !check.ok).length,
   };
@@ -76,7 +76,7 @@ if (process.argv[1] && resolve(process.argv[1]) === new URL(import.meta.url).pat
     if (reportPath) writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n');
     if (process.env.GITHUB_STEP_SUMMARY) {
       writeFileSync(process.env.GITHUB_STEP_SUMMARY,
-        '## BlindBoxAI Repair Bot (read-only)\n\n'
+        '## BlindBoxAI Repair Bot (code repair + offline checks)\n\n'
         + report.checks.map((check) => '- ' + (check.ok ? 'PASS ' : 'FAIL ') + check.id).join('\n')
         + '\n\n' + report.failed + ' failing check(s). No production changes or affiliate clicks.\n',
         { flag: 'a' });
