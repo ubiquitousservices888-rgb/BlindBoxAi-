@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 
 import { reportingStatus } from "../lib/owner-dashboard.js";
 import { money, numberOrStatus } from "../lib/revenue-status.mjs";
@@ -39,4 +40,14 @@ test("dashboard formatters never render missing reporting as zero", () => {
   assert.equal(numberOrStatus(null), "Not connected");
   assert.equal(money(0), "$0.00");
   assert.equal(numberOrStatus(0), "0");
+});
+
+test("verified revenue is foregrounded while diagnostic signals remain accessible", () => {
+  const dashboard = readFileSync(new URL("../app/owner-dashboard/RevenueSummaryClient.jsx", import.meta.url), "utf8");
+  assert.match(dashboard, /Verified business results/);
+  assert.match(dashboard, /Internal reporting diagnostics and reconciliation/);
+  assert.match(dashboard, /<details style=\{\{ marginTop: 12 \}\}>/);
+  assert.match(dashboard, /commissions are not bank payouts or net profit/);
+  assert.match(dashboard, /Missing data stays unavailable rather than becoming \$0/);
+  assert.match(dashboard, /data\.reconciliationRequired/);
 });
