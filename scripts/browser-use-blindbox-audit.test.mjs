@@ -212,7 +212,7 @@ test("classic affiliate HEAD resolver returns one verified eBay redirect without
       slug: "test-series",
       brand: "Example Brand",
       name: "Example Series",
-      figures: [{ name: "Example Figure" }],
+      figures: [{ name: "Example Figure", needsReview: false }],
     };
     const url = new URL("https://www.blindboxai.com/api/out/ebay");
     url.searchParams.set("series", fixture.slug);
