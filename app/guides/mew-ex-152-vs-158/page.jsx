@@ -94,7 +94,7 @@ export default async function MewComparisonPage({ searchParams }) {
         <section style={{ marginTop: 30 }} aria-label="Additional marketplace">
           <h2>Compare current trading-card listings</h2>
           <p>{tcgOffer.disclosure}</p>
-          <a href={tcgOffer.href} rel="sponsored nofollow noopener noreferrer" target="_blank">View TCGplayer (paid link)</a>
+          <a href={tcgOffer.href} data-bb-tcgplayer-offer="mew-ex-152-vs-158" rel="sponsored nofollow noopener noreferrer" target="_blank">View TCGplayer (paid link)</a>
           <p>Marketplace listings are separate from the dated completed-sale sample above.</p>
         </section>
       )}
