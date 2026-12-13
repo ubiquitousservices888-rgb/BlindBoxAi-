@@ -357,3 +357,35 @@ test("empty detail handling rejects malformed, summary, non-USD and invalid fina
     assert.throws(() => parseEpnReportCsv(csv), expected);
   }
 });
+
+test("EPN amounts reject malformed currency placement and grouping without inflating revenue", () => {
+  const header = "Status,Custom ID,Transaction ID,Earnings";
+  for (const bad of ["1$25", "$$5", "USD 5 USD", "1 USD 25", "2,50", "1,2.5", "0x10", "1e3", "€5"]) {
+    const report = parseEpnReportCsv([header, "Approved,bb-rv-a,good,$5", 'Approved,bb-rv-a,bad,"' + bad + '"'].join("\n"));
+    assert.equal(report.earnings, 5, bad);
+    assert.equal(report.invalidFinancialRows, 1, bad);
+    assert.equal(report.reconciliationRequired, true, bad);
+  }
+});
+
+test("EPN amounts preserve valid US currency and accounting notation", () => {
+  const report = parseEpnReportCsv([
+    "Status,Custom ID,Transaction ID,Earnings",
+    'Approved,bb-rv-a,t1,"$1,250.00"',
+    "Approved,bb-rv-a,t2,USD 4.50",
+    "Approved,bb-rv-a,t3,1.50 USD",
+    "Reversed,bb-rv-a,t4,(2.50 USD)",
+    "Reversed,bb-rv-a,t5,-$3.50",
+  ].join("\n"));
+  assert.equal(report.earnings, 1256);
+  assert.equal(report.buckets.reversed.networkReportedCommissions, -6);
+});
+
+test("EPN missing transaction identity requires reconciliation, not invented evidence", () => {
+  const report = parseEpnReportCsv("Status,Custom ID,Transaction ID,Earnings\nApproved,bb-rv-a,,$5\nApproved,bb-rv-a,t1,$3");
+  assert.equal(report.earnings, 3);
+  assert.equal(report.evidence.length, 1);
+  assert.equal(report.detailRowsWithoutTransactionId, 1);
+  assert.equal(report.reconciliationRequired, true);
+  assert.match(report.warning, /lack a transaction ID/);
+});
