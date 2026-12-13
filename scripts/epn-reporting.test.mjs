@@ -389,3 +389,25 @@ test("EPN missing transaction identity requires reconciliation, not invented evi
   assert.equal(report.reconciliationRequired, true);
   assert.match(report.warning, /lack a transaction ID/);
 });
+
+test("EPN summary-only rows require reconciliation without inventing revenue", () => {
+  const report = parseEpnReportCsv("Status,Custom ID,Clicks,Earnings\nApproved,bb-rv-a,7,$5");
+  assert.equal(report.reconciliationRequired, true);
+  assert.equal(report.earnings, 0);
+  assert.equal(report.evidence.length, 0);
+});
+test("EPN standalone trailing export timestamp is not a financial row", () => {
+  const clean = "Status,Custom ID,Transaction ID,Earnings\nApproved,bb-rv-a,t1,$5";
+  const report = parseEpnReportCsv(clean + "\nReport generated at 00:00 UTC");
+  assert.equal(report.reconciliationRequired, false);
+  assert.equal(report.invalidFinancialRows, 0);
+  assert.equal(report.earnings, 5);
+});
+test("EPN unknown, nontrailing or data-shaped notes are not silently discarded", () => {
+  const clean = "Status,Custom ID,Transaction ID,Earnings\nApproved,bb-rv-a,t1,$5";
+  for (const suffix of ["\nReport generated at 00:00 UTC,bb-rv-a,t2,bad", "\nUnknown note", "\nApproved,bb-rv-a,t2,1$25", "\nReport generated at 00:00 UTC\nApproved,bb-rv-a,t2,$2"]) {
+    const report = parseEpnReportCsv(clean + suffix);
+    assert.equal(report.reconciliationRequired, true);
+    assert.equal(report.invalidFinancialRows, 1);
+  }
+});
