@@ -9,7 +9,13 @@ test("real EPN placeholder names are blocked regardless of review flag", () => {
   }
 });
 test("legitimate known identity preserved", () => assert.equal(figureHasUnreviewedIdentity({ name: "Blow Dry", needsReview: false }), false));
-test("historical no-review-marker fixtures preserved for compatibility", () => assert.equal(figureHasUnreviewedIdentity({ name: "Michael Jordan #1" }), false));
+test("missing or non-boolean review state fails closed for direct affiliate links", () => {
+  for (const needsReview of [undefined, null, "false", 0, true]) {
+    assert.equal(figureHasUnreviewedIdentity({ name: "Michael Jordan #1", needsReview }), true);
+  }
+});
+test("only an explicit false review marker can proceed", () =>
+  assert.equal(figureHasUnreviewedIdentity({ name: "Michael Jordan #1", needsReview: false }), false));
 test("malformed missing identity blocked", () => assert.equal(figureHasUnreviewedIdentity({ name: null }), true));
 
 import { resolveReadonlyEbayOutboundTarget } from "../lib/ebay-outbound-readonly.mjs";
@@ -21,13 +27,14 @@ test("actual outbound resolver denies placeholder and flagged figures without re
     const series = { slug: "fixture-collection", brand: "Fixture", name: "Collection", figures: [
       { name: "ADD_REMAINING_FIGURES", needsReview: true },
       { name: "Flagged Genuine", needsReview: true },
+      { name: "Unmarked Genuine" },
       { name: "Reviewed Genuine", needsReview: false },
     ] };
     const resolve = (figure) => resolveReadonlyEbayOutboundTarget({
       requestUrl: "https://blindboxai.com/api/out/ebay?series=fixture-collection&figure=" + encodeURIComponent(figure) + "&kind=active&placement=series_table",
       getSeriesFn: (slug) => slug === series.slug ? series : null,
     });
-    for (const name of ["ADD_REMAINING_FIGURES", "Flagged Genuine"]) {
+    for (const name of ["ADD_REMAINING_FIGURES", "Flagged Genuine", "Unmarked Genuine"]) {
       const blocked = resolve(name);
       assert.equal(blocked.status, 409);
       assert.equal(blocked.target, null);
