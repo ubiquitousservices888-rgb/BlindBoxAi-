@@ -125,3 +125,23 @@ test("owner TDR endpoint is owner-authenticated, server-only and non-mutating", 
   assert.match(route, /export async function GET/);
   assert.doesNotMatch(route, /export async function POST|recordProviderEvidence|\bput\(/);
 });
+
+test("authenticated empty transaction CSV is a zero-row diagnostic, not proof of payout", async () => {
+  const summary = await inspectEpnTdr({
+    accountSid: input.accountSid,
+    authToken: input.authToken,
+    now: new Date("2026-12-11T16:00:00Z"),
+    fetchImpl: async (_url, init) => {
+      assert.ok(init.headers.Authorization.startsWith("Basic "));
+      return new Response("EventDate,CustomId,Earnings,EpnTransactionId,Status\n", {
+        headers: { "content-type": "text/csv" },
+      });
+    },
+  });
+  assert.equal(summary.reportType, "transaction_detail");
+  assert.equal(summary.rowsParsed, 0);
+  assert.equal(summary.matchedApprovedTransactions, 0);
+  assert.equal(summary.matchedApprovedEarningsUSD, 0);
+  assert.equal(summary.persisted, false);
+  assert.equal(summary.verifiedProviderPayout, false);
+});
