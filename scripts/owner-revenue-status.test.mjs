@@ -51,7 +51,7 @@ test("verified revenue is foregrounded while diagnostic signals remain accessibl
   assert.match(dashboard, /Missing data stays unavailable rather than becoming \$0/);
   // The live-report response is stored in epnLive, not the import's data variable.
   // Both display paths must be explicitly gated by the provider's reconciliation flag.
-  assert.match(dashboard, /epnLive\\.reconciliationRequired \\? "Withheld pending historical reconciliation" : money\\(epnLive\\.matchedApprovedEarningsUSD, UNAVAILABLE_IN_REPORT\\)/);
-  assert.match(dashboard, /epnLive\\.reconciliationRequired \\? "Required before financial totals are used" : "Not triggered by this report; older periods remain unchecked"/);
-  assert.doesNotMatch(dashboard, /data\\.reconciliationRequired/);
+  assert.match(dashboard, /epnLive\.reconciliationRequired \? "Withheld pending historical reconciliation" : money\(epnLive\.matchedApprovedEarningsUSD, UNAVAILABLE_IN_REPORT\)/);
+  assert.match(dashboard, /epnLive\.reconciliationRequired \? "Required before financial totals are used" : "Not triggered by this report; older periods remain unchecked"/);
+  assert.doesNotMatch(dashboard, /data\.reconciliationRequired/);
 });
