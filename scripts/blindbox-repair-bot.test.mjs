@@ -1,31 +1,45 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { diagnoseEpn } from './blindbox-repair-bot.mjs';
+import { fileURLToPath } from 'node:url';
+import { diagnoseEpn, scanRoot } from './blindbox-repair-bot.mjs';
 
-const eligibility = 'const PLACEHOLDER_PATTERNS=[]; if (figure.needsReview !== false) return null;';
-const outbound = 'export async function HEAD() { resolveReadonlyEbayOutboundTarget(); } export async function GET() {}';
-const resolverBase = 'const campaign=process.env.NEXT_PUBLIC_EPN_CAMPID; return {reason:"epn-tracking-unavailable"};';
+const invalidIdentity = f => typeof f.name !== 'string' || !f.name.trim() || /ADD_|placeholder|example\.com/i.test(f.name);
+const evaluateEligibility = ({ figures: [f] }) => ({ eligible: f.needsReview === false && !invalidIdentity(f) && !/placeholder/i.test(f.evidence) });
+function resolveTarget({ requestUrl }) {
+  const campaign = process.env.NEXT_PUBLIC_EPN_CAMPID;
+  if (!/^\d{7,12}$/.test(campaign || '')) return { status: 503, target: null, reason: 'epn-tracking-unavailable' };
+  const params = new URL(requestUrl).searchParams;
+  if (params.get('figure') !== 'Reviewed Figure') return { status: 409, target: null, reason: 'figure-needs-review' };
+  const customId = 'bb1sfixtureceqafixturexyoutube';
+  const target = new URL('https://www.ebay.com/sch/i.html');
+  target.search = new URLSearchParams({ _nkw: 'Fixture Collection Reviewed Figure', campid: campaign, customid: customId });
+  if (params.get('kind') === 'sold') { target.searchParams.set('LH_Sold', '1'); target.searchParams.set('LH_Complete', '1'); }
+  return { status: 302, target: target.href, customId };
+}
+const fixture = { resolveTarget, evaluateEligibility, invalidIdentity };
 
-test('missing exact-figure gate is a release failure', () => {
-  const report = diagnoseEpn({resolver:resolverBase,eligibility,outbound});
-  assert.equal(report.failed, 1);
-  assert.equal(report.checks[0].ok, false);
+test('diagnostic fixture: correct behavior passes and restores environment', () => {
+  const prior = process.env.NEXT_PUBLIC_EPN_CAMPID;
+  const report = diagnoseEpn(fixture);
+  assert.equal(report.failed, 0);
+  assert.equal(report.passed, 4);
+  assert.equal(process.env.NEXT_PUBLIC_EPN_CAMPID, prior);
+  assert.match(report.limitations[0], /HEAD/);
 });
-test('explicit unreviewed identity guard passes', () => {
-  const resolver = resolverBase + 'if (figureHasUnreviewedIdentity(figure)) return { status: 409, target: null, reason: "figure-needs-review" };';
-  assert.equal(diagnoseEpn({resolver,eligibility,outbound}).failed, 0);
+test('diagnostic fixture: fail-open, broken tracking and thrown exceptions are rejected', () => {
+  const report = diagnoseEpn({ ...fixture, resolveTarget: () => ({ status: 302, target: 'https://www.ebay.com' }), evaluateEligibility: () => ({ eligible: true }) });
+  assert.equal(report.failed, 4);
+  assert.equal(diagnoseEpn({ ...fixture, resolveTarget: () => { throw Error('fixture'); } }).failed, 3);
 });
-test('unreviewed data protection cannot be silently removed', () => {
-  assert.equal(diagnoseEpn({resolver:resolverBase,eligibility:'const PLACEHOLDER_PATTERNS=[];',outbound}).failed, 2);
+test('diagnostic fixture: placeholder inventory uses shared predicate across catalogs', () => {
+  const report = diagnoseEpn({ ...fixture, catalog: [
+    { path: 'a.json', data: { figures: [{ name: 'ADD_FIGURE' }, { name: 'Real' }] } },
+    { path: 'b.json', data: { figures: [{ name: 'placeholder' }, { name: 'example.com' }, { name: '' }] } },
+  ] });
+  assert.deepEqual(report.placeholders.map(f => f.figure), ['ADD_FIGURE', 'placeholder', 'example.com', '']);
 });
-test('placeholder catalog identity is surfaced without creating a click', () => {
-  const report = diagnoseEpn({
-    resolver:resolverBase,eligibility,outbound,
-    catalog:[{path:'fixture.json',data:{figures:[{name:'ADD_REMAINING_FIGURES',needsReview:true},{name:'Verified',needsReview:false}]}}],
-  });
-  assert.deepEqual(report.placeholders,[{path:'fixture.json',figure:'ADD_REMAINING_FIGURES',needsReview:true}]);
-});
-test('missing HEAD diagnostic is a failure', () => {
-  const report=diagnoseEpn({resolver:resolverBase,eligibility,outbound:'export async function GET() {}'});
-  assert.equal(report.checks[2].ok, false);
+test('actual checkout resolver and catalog satisfy behavioral diagnostic', async () => {
+  const report = await scanRoot(fileURLToPath(new URL('../', import.meta.url)));
+  assert.equal(report.failed, 0, JSON.stringify(report.checks));
+  assert.equal(report.passed, 4);
 });
