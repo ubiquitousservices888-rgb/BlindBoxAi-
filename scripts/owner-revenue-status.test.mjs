@@ -53,7 +53,11 @@ test("verified revenue is foregrounded while diagnostic signals remain accessibl
   const diagnostics = dashboard.slice(detailsStart, detailsEnd);
   for (const marker of ['Internal reporting diagnostics and reconciliation', 'epn.matchedClicks', 'epn.buckets', 'epn.payoutTiming', 'amazon.payoutTiming']) {
     assert.ok(diagnostics.includes(marker), marker + ' must be inside diagnostics');
-    assert.equal(dashboard.split(marker).length - 1, 1, marker + ' must not be duplicated outside diagnostics');
+    assert.equal(dashboard.split(marker).length, diagnostics.split(marker).length, marker + ' must not appear outside diagnostics');
+  }
+  for (const label of ['BlindBoxAI-tagged EPN clicks (not revenue):', 'Network-reported commissions by classification (diagnostic only):']) {
+    assert.ok(diagnostics.includes(label), label + ' must be inside diagnostics');
+    assert.equal(dashboard.split(label).length - 1, 1, label + ' must be rendered only once');
   }
   assert.doesNotMatch(diagnostics, /epn\.warning/);
   assert.match(dashboard, /Internal reporting diagnostics and reconciliation/);
