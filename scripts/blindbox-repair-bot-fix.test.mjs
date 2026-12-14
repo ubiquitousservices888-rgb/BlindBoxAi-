@@ -16,3 +16,17 @@ test("rejects unknown source layout", () =>
   assert.throws(() => repairOutboundSource("untrusted"), /Unexpected resolver layout/));
 test("rejects partial edit rather than double import", () =>
   assert.throws(() => repairOutboundSource(base + "if (figureHasUnreviewedIdentity(figure)) {}"), /Partial guard/));
+
+test("rejects duplicate or non-line-start repair anchors", () => {
+  const [importAnchor, lookupAnchor] = base.trimEnd().split("\n");
+  for (const source of [base + importAnchor + "\n", base + lookupAnchor + "\n", "// " + base]) {
+    assert.throws(() => repairOutboundSource(source), /Unexpected resolver layout/);
+  }
+});
+test("rejects misplaced or repeated existing guards", () => {
+  const repaired = repairOutboundSource(base).content;
+  const [importAnchor, importLine, lookupAnchor, gateLine] = repaired.trimEnd().split("\n");
+  for (const source of [[importAnchor, importLine, gateLine, lookupAnchor].join("\n") + "\n", repaired + gateLine + "\n"]) {
+    assert.throws(() => repairOutboundSource(source), /Unrecognized guard variant/);
+  }
+});

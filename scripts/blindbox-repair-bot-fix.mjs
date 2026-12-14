@@ -9,9 +9,13 @@ export function repairOutboundSource(original) {
   const lookupAnchor = '  if (!figure) return { status: 404, target: null, reason: "figure-not-found" };\n';
   const importLine = 'import { figureHasUnreviewedIdentity } from "./epn-figure-guard.mjs";\n';
   const gateLine = '  if (figureHasUnreviewedIdentity(figure)) return { status: 409, target: null, reason: "figure-needs-review" };\n';
-  if (!original.includes(importAnchor) || !original.includes(lookupAnchor)) throw new Error("Unexpected resolver layout; require human reconciliation");
+  const occurrences = (needle) => original.split(needle).length - 1;
+  const exactLine = (line) => original.startsWith(line) || original.includes("\n" + line);
+  if ([importAnchor, lookupAnchor].some((line) => occurrences(line) !== 1 || !exactLine(line))) throw new Error("Unexpected resolver layout; require human reconciliation");
   if (original.includes("figureHasUnreviewedIdentity(") !== original.includes(importLine)) throw new Error("Partial guard found; require human reconciliation");
-  if (original.includes(gateLine) && original.includes(importLine)) return { changed: false, content: original };
+  if (occurrences(importLine) === 1 && occurrences(gateLine) === 1 &&
+      occurrences("figureHasUnreviewedIdentity") === 2 &&
+      original.includes(importAnchor + importLine) && original.includes(lookupAnchor + gateLine)) return { changed: false, content: original };
   if (original.includes("figureHasUnreviewedIdentity")) throw new Error("Unrecognized guard variant; require human reconciliation");
   return { changed: true, content: original.replace(importAnchor, importAnchor + importLine).replace(lookupAnchor, lookupAnchor + gateLine) };
 }
