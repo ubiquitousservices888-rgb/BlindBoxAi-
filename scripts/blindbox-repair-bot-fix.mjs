@@ -23,7 +23,8 @@ export function repairOutboundSource(original) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.argv[2] !== "--fix") throw new Error("Explicit --fix required");
-  const file = resolve("lib/ebay-outbound-readonly.mjs");
+  const file = fileURLToPath(new URL("../lib/ebay-outbound-readonly.mjs", import.meta.url));
+  readFileSync(fileURLToPath(new URL("../lib/epn-figure-guard.mjs", import.meta.url)), "utf8");
   const original = readFileSync(file, "utf8");
   const result = repairOutboundSource(original);
   if (result.changed) writeFileSync(file, result.content);
