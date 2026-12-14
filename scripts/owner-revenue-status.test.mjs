@@ -42,14 +42,15 @@ test("dashboard formatters never render missing reporting as zero", () => {
   assert.equal(numberOrStatus(0), "0");
 });
 
-test("verified revenue is foregrounded while diagnostic signals remain accessible", () => {
+test("imported provider results are foregrounded while diagnostic signals remain accessible", () => {
   const dashboard = readFileSync(new URL("../app/owner-dashboard/RevenueSummaryClient.jsx", import.meta.url), "utf8");
-  assert.match(dashboard, /Verified business results/);
-  const verified = dashboard.indexOf('Verified business results');
-  const warning = dashboard.indexOf('{epn.warning ?');
+  assert.match(dashboard, /Imported provider-report results/);
+  const imported = dashboard.indexOf('Imported provider-report results');
+  const warning = dashboard.indexOf('{epn.warning ? <p role="status"><strong>Report warning:</strong> {epn.warning}</p> : null}');
+  assert.doesNotMatch(dashboard, /Verified business results|Verified provider-report results only/);
   const detailsStart = dashboard.indexOf('<details style={{ marginTop: 12 }}>');
   const detailsEnd = dashboard.indexOf('</details>', detailsStart);
-  assert.ok(verified >= 0 && verified < warning && warning < detailsStart && detailsStart < detailsEnd);
+  assert.ok(imported >= 0 && imported < warning && warning < detailsStart && detailsStart < detailsEnd);
   const diagnostics = dashboard.slice(detailsStart, detailsEnd);
   for (const marker of ['Internal reporting diagnostics and reconciliation', 'epn.matchedClicks', 'epn.buckets', 'epn.payoutTiming', 'amazon.payoutTiming']) {
     assert.ok(diagnostics.includes(marker), marker + ' must be inside diagnostics');
