@@ -3,6 +3,7 @@
 // Never deploys, publishes, accesses external providers or handles credentials.
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export function repairOutboundSource(original) {
   const importAnchor = 'import { auditEpnUrl } from "./affiliate-policy.mjs";\n';
@@ -20,7 +21,7 @@ export function repairOutboundSource(original) {
   return { changed: true, content: original.replace(importAnchor, importAnchor + importLine).replace(lookupAnchor, lookupAnchor + gateLine) };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === new URL(import.meta.url).pathname) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.argv[2] !== "--fix") throw new Error("Explicit --fix required");
   const file = resolve("lib/ebay-outbound-readonly.mjs");
   const original = readFileSync(file, "utf8");
