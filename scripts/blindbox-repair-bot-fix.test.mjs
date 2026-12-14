@@ -8,6 +8,11 @@ const base = 'import { auditEpnUrl } from "./affiliate-policy.mjs";\n'
 test("repairs missing guard exactly once", () => {
   const result = repairOutboundSource(base);
   assert.equal(result.changed, true);
+  assert.equal(result.content,
+    'import { auditEpnUrl } from "./affiliate-policy.mjs";\n'
+    + 'import { figureHasUnreviewedIdentity } from "./epn-figure-guard.mjs";\n'
+    + '  if (!figure) return { status: 404, target: null, reason: "figure-not-found" };\n'
+    + '  if (figureHasUnreviewedIdentity(figure)) return { status: 409, target: null, reason: "figure-needs-review" };\n');
   const second = repairOutboundSource(result.content);
   assert.equal(second.changed, false);
   assert.equal(second.content, result.content);
