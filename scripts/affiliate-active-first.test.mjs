@@ -5,16 +5,19 @@ import test from "node:test";
 const page = readFileSync(new URL("../app/series/[slug]/page.jsx", import.meta.url), "utf8");
 
 test("the paired active offer anchor precedes the paired sold-research anchor", () => {
-  assert.match(page, /\{verified\s*\?\s*<div/);
-  assert.match(page, /Listing links unavailable until figure evidence is reviewed/);
-  const block = page.match(/<div style=\{\{ display: "flex", flexDirection: "column", gap: "6px" \}\}>([\s\S]*?)<\/div>/)?.[1];
-  assert.ok(block, "the two merchant CTAs must share a table-cell container");
+  assert.match(page, /const identityReviewed = !figureHasUnreviewedIdentity\(f\);/);
+  assert.match(page, /const verified = Boolean\(marketRecord\) && identityReviewed;/);
+  const block = page.match(/\{identityReviewed\s*\?\s*<div style=\{\{ display: "flex", flexDirection: "column", gap: "6px" \}\}>([\s\S]*?)<\/div>\s*:\s*<span className="nodata">Listing links unavailable until figure evidence is reviewed<\/span>\}/)?.[1];
+  assert.ok(block, "identity gate must enclose both links and its denied branch");
   assert.equal(block.match(/<a className="ebay"/g)?.length, 2);
-  const active = block.search(/<a className="ebay" href=\{ebayOutboundPath\(s\.slug, f\.name, "active", attribution\)\} target="_blank" rel="sponsored nofollow noopener">\s*Shop active listings on eBay ↗\s*<\/a>/);
+  const active = block.search(/\{verified\s*\?\s*<a className="ebay" href=\{ebayOutboundPath\(s\.slug, f\.name, "active", attribution\)\} target="_blank" rel="sponsored nofollow noopener">\s*Shop active listings on eBay ↗\s*<\/a>\s*:\s*<span className="nodata">Active listing links require reviewed market evidence<\/span>\}/);
   const sold = block.search(/<a className="ebay" href=\{ebayOutboundPath\(s\.slug, f\.name, "sold", attribution\)\} target="_blank" rel="sponsored nofollow noopener">\s*Check completed sales on eBay ↗\s*<\/a>/);
-  assert.ok(active >= 0, "complete active link and label exist together");
-  assert.ok(sold >= 0, "complete sold-research link and label exist together");
-  assert.ok(active < sold, "the actual shop anchor comes before the sold-comparison anchor");
+  assert.ok(active >= 0 && sold > active, "active purchase is market-gated and precedes identity-reviewed sold research");
+  assert.equal(page.match(/ebayOutboundPath\(s\.slug, f\.name, "active", attribution\)/g)?.length, 1);
+  assert.equal(page.match(/ebayOutboundPath\(s\.slug, f\.name, "sold", attribution\)/g)?.length, 1);
+  assert.match(page, /const liveListingsEligible = s\.figures\.length > 0 && s\.figures\.every\(f => !figureHasUnreviewedIdentity\(f\) && verifiedByFigure\.has\(f\.name\)\);/);
+  assert.match(page, /\{liveListingsEligible && <LiveEbayListings seriesSlug=\{s\.slug\} campaignId=\{campaignId\} source=\{source\} \/>\}/);
+  assert.equal(page.match(/<LiveEbayListings /g)?.length, 1);
 });
 
 test("on-site sold evidence stays visible independently of merchant buttons", () => {
