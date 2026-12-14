@@ -61,3 +61,36 @@ test("bad figure destinations fail closed and catalog audit covers active plus s
     assert.equal(dropped.ok,false);
   } finally {if(old===undefined)delete process.env.NEXT_PUBLIC_EPN_CAMPID;else process.env.NEXT_PUBLIC_EPN_CAMPID=old;}
 });
+
+import { buildEbaySearchUrl } from "../lib/affiliate-policy.mjs";
+
+test("audit rejects incomplete tracking, incorrect history filters and unrelated review denials", () => {
+  const prior = process.env.NEXT_PUBLIC_EPN_CAMPID;
+  const campid = "5339000000";
+  const customId = "fixture";
+  process.env.NEXT_PUBLIC_EPN_CAMPID = campid;
+  try {
+    const check = (kind, mutate) => {
+      const target = new URL(buildEbaySearchUrl({ query: "POP MART Collection Figure Alpha", kind, campid, customId }));
+      mutate?.(target);
+      return inspectProductHandoff({ series: fixture, figure: fixture.figures[0], kind,
+        resolver: () => ({ status: 302, target: target.href, customId }) }).ok;
+    };
+    assert.equal(check("active"), true);
+    assert.equal(check("sold"), true);
+    for (const key of ["mkcid", "mkrid", "siteid", "campid", "toolid", "mkevt", "customid"]) {
+      assert.equal(check("active", url => url.searchParams.delete(key)), false, key);
+    }
+    for (const key of ["LH_Sold", "LH_Complete"]) {
+      assert.equal(check("active", url => url.searchParams.set(key, "0")), false, key);
+      assert.equal(check("sold", url => url.searchParams.delete(key)), false, key);
+    }
+    for (const reason of ["figure-needs-review", "unrelated-error"]) {
+      assert.equal(inspectProductHandoff({ series: fixture, figure: fixture.figures[1],
+        resolver: () => ({ status: 409, target: null, reason }) }).ok, reason === "figure-needs-review");
+    }
+  } finally {
+    if (prior === undefined) delete process.env.NEXT_PUBLIC_EPN_CAMPID;
+    else process.env.NEXT_PUBLIC_EPN_CAMPID = prior;
+  }
+});
