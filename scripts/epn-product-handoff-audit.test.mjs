@@ -48,5 +48,16 @@ test("bad figure destinations fail closed and catalog audit covers active plus s
     const report=inspectCatalog([fixture]);
     assert.equal(report.tested,4);
     assert.equal(report.failed,0,JSON.stringify(report.results));
+    assert.equal(report.verified,2);
+    assert.equal(report.reviewRequired,2);
+    const tagged=inspectCatalog([fixture], { attribution:{campaignId:"qa-fixture",source:"youtube"} });
+    assert.equal(tagged.tested,4);
+    assert.equal(tagged.verified,2);
+    assert.equal(tagged.reviewRequired,2);
+    assert.equal(tagged.failed,0,JSON.stringify(tagged.results));
+    const dropped=inspectProductHandoff({series:fixture,figure:fixture.figures[0],attribution:{campaignId:"qa-fixture",source:"youtube"},resolver:()=>({
+      status:302,target:"https://www.ebay.com/sch/i.html?_nkw=POP+MART+Collection+Figure+Alpha&campid=5339000000&customid=wrong",customId:"wrong"
+    })});
+    assert.equal(dropped.ok,false);
   } finally {if(old===undefined)delete process.env.NEXT_PUBLIC_EPN_CAMPID;else process.env.NEXT_PUBLIC_EPN_CAMPID=old;}
 });
