@@ -214,11 +214,11 @@ export default function RevenueSummaryClient() {
           <p style={{ opacity: 0.75 }}>Data window: {epnLive.startDate} through {epnLive.endDate}. This does not prove a payout or all-time earnings.</p>
         </div> : null}
       </div>
+      {epn.warning ? <p role="status"><strong>Report warning:</strong> {epn.warning}</p> : null}
       <details style={{ marginTop: 12 }}>
         <summary style={{ cursor: "pointer", fontWeight: 700 }}>Internal reporting diagnostics and reconciliation</summary>
         <div style={{ paddingTop: 12 }}>
       <p><strong>eBay:</strong> {epn.status || "Not connected"}</p>
-      {epn.warning ? <p role="status"><strong>Report warning:</strong> {epn.warning}</p> : null}
       {epn.matchedClicks != null ? <p>BlindBoxAI-tagged EPN clicks (not revenue): {numberOrStatus(epn.matchedClicks)}</p> : null}
       {epn.buckets ? <p>Network-reported commissions by classification (diagnostic only): {Object.entries(epn.buckets).map(([name, value]) => `${name}: ${money(value.networkReportedCommissions)}`).join(" | ")}</p> : null}
       <p style={{ opacity: 0.8 }}>{epn.payoutTiming}</p>
