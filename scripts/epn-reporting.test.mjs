@@ -411,3 +411,29 @@ test("EPN unknown, nontrailing or data-shaped notes are not silently discarded",
     assert.equal(report.invalidFinancialRows, 1);
   }
 });
+
+test("malformed CSV quoting rejects the whole report before emitting financial evidence", () => {
+  const header = "Status,Custom ID,Transaction ID,Earnings";
+  for (const row of [
+    'Approved,bb-rv-a,tx-a,1"2"5',
+    'Approved,bb-rv-a,t"x"-a,$5',
+    'Approved,bb-rv-a,"tx-a"suffix,$5',
+    'Approved,bb-rv-a,tx-a,"5"0',
+    'Approved,bb-rv-a,tx-a,"5" ',
+    'Approved,bb-rv-a,tx-a,"5',
+    'Approved,bb-rv-a,tx-a,  "5"',
+  ]) {
+    assert.throws(() => parseEpnReportCsv([header, "Approved,bb-rv-a,good,$3", row].join("\r\n")), /malformed quoted field/, row);
+  }
+});
+
+test("CSV preserves legal quoting, escaped quotes, CRLF, and multiline fields", () => {
+  const report = parseEpnReportCsv([
+    '"Status","Custom ID","Transaction ID","Earnings","Notes"',
+    'Approved,bb-rv-a,"tx-a","$1,250.00","line one\r\nline ""two"", comma"',
+    'Approved,bb-rv-a,"tx-b","$5",""',
+  ].join("\r\n"));
+  assert.equal(report.earnings, 1255);
+  assert.equal(report.reconciliationRequired, false);
+  assert.deepEqual(report.evidence.map(item => item.providerEvidenceId), ["tx-a", "tx-b"]);
+});
