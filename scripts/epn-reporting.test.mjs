@@ -437,3 +437,35 @@ test("CSV preserves legal quoting, escaped quotes, CRLF, and multiline fields", 
   assert.equal(report.reconciliationRequired, false);
   assert.deepEqual(report.evidence.map(item => item.providerEvidenceId), ["tx-a", "tx-b"]);
 });
+
+test("EPN malformed click or order counts require reconciliation and withhold affected transactions", () => {
+  const header = "Status,Custom ID,Transaction ID,Day,Clicks,Orders,Earnings";
+  for (const [clicks, orders] of [['"1,2"', "1"], ["1", '"2,50"'], ["$3", "1"], ["1.5", "1"], ["1", "9007199254740992"]]) {
+    const report = parseEpnReportCsv([
+      header,
+      "Approved,bb-rv-a,good,2026-12-12,4,1,$2",
+      "Approved,bb-rv-a,bad,2026-12-12,2,1,$3",
+      "Approved,bb-rv-a,bad,2026-12-12," + clicks + "," + orders + ",$5",
+    ].join("\n"));
+    assert.equal(report.reconciliationRequired, true);
+    assert.equal(report.invalidFinancialRows, 1);
+    assert.equal(report.earnings, 2);
+    assert.equal(report.epc, null);
+    assert.equal(report.daily[0].epc, null);
+    assert.deepEqual(report.evidence.map(item => item.providerEvidenceId), ["good"]);
+    assert.match(report.warning, /Invalid click or order counts/);
+  }
+});
+
+test("EPN valid grouped integer counts and blank counts retain their meaning", () => {
+  const report = parseEpnReportCsv([
+    "Status,Custom ID,Transaction ID,Clicks,Orders,Earnings",
+    'Approved,bb-rv-a,t1,"1,250",1,$5',
+    "Approved,bb-rv-a,t2,,1.0,$5",
+  ].join("\n"));
+  assert.equal(report.reconciliationRequired, false);
+  assert.equal(report.networkClicks, 1250);
+  assert.equal(report.orders, 2);
+  assert.equal(report.earnings, 10);
+  assert.equal(report.epc, 0.008);
+});
