@@ -34,22 +34,36 @@ test("actual outbound resolver denies placeholder and flagged figures without re
       { name: "Flagged Genuine", needsReview: true },
       { name: "Unmarked Genuine" },
       { name: "Reviewed Genuine", needsReview: false },
+      { name: "Add_On", needsReview: false },
+      { name: "YOUR_FIGURE", needsReview: false },
     ] };
     const resolve = (figure) => resolveReadonlyEbayOutboundTarget({
       requestUrl: "https://blindboxai.com/api/out/ebay?series=fixture-collection&figure=" + encodeURIComponent(figure) + "&kind=active&placement=series_table",
       getSeriesFn: (slug) => slug === series.slug ? series : null,
     });
-    for (const name of ["ADD_REMAINING_FIGURES", "Flagged Genuine", "Unmarked Genuine"]) {
+    for (const name of ["ADD_REMAINING_FIGURES", "Flagged Genuine", "Unmarked Genuine", "YOUR_FIGURE"]) {
       const blocked = resolve(name);
       assert.equal(blocked.status, 409);
       assert.equal(blocked.target, null);
       assert.equal(blocked.reason, "figure-needs-review");
     }
-    const valid = resolve("Reviewed Genuine");
-    assert.equal(valid.status, 302);
-    assert.equal(new URL(valid.target).searchParams.get("campid"), "5339171775");
+    for (const name of ["Reviewed Genuine", "Add_On"]) {
+      const valid = resolve(name);
+      assert.equal(valid.status, 302);
+      assert.equal(new URL(valid.target).searchParams.get("campid"), "5339171775");
+    }
   } finally {
     if (previous === undefined) delete process.env.NEXT_PUBLIC_EPN_CAMPID;
     else process.env.NEXT_PUBLIC_EPN_CAMPID = previous;
+  }
+});
+
+test("mixed-case reviewed names remain valid while placeholder text stays blocked", () => {
+  for (const name of ["Add_On", "Your_Pick", "Replace_Item", "Insert_Card", "exampleXcom"]) {
+    assert.equal(figureHasUnreviewedIdentity({ name, needsReview: false }), false, name);
+    assert.equal(figureHasUnreviewedIdentity({ name, needsReview: true }), true, name);
+  }
+  for (const name of ["ADD_FIGURE", "INSERT_FIGURE", "REPLACE_FIGURE", "YOUR_FIGURE", "PLACEHOLDER", "EXAMPLE.COM"]) {
+    assert.equal(figureHasUnreviewedIdentity({ name, needsReview: false }), true, name);
   }
 });
