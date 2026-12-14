@@ -5,6 +5,7 @@
 import { allSeries, ebayOutboundPath, epnCustomId } from "../lib/data.js";
 import { resolveReadonlyEbayOutboundTarget } from "../lib/ebay-outbound-readonly.mjs";
 import { figureHasUnreviewedIdentity } from "../lib/epn-figure-guard.mjs";
+import { auditEpnUrl } from "../lib/affiliate-policy.mjs";
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,7 +14,7 @@ export function inspectProductHandoff({ series, figure, kind = "active", attribu
   const url = new URL(ebayOutboundPath(series.slug, figure.name, kind, attribution), "https://blindboxai.com");
   const result = resolver({ requestUrl: url.toString(), getSeriesFn: (slug) => slug === series.slug ? series : null });
   const invalid = figureHasUnreviewedIdentity(figure);
-  if (invalid) return { series:series.slug, figure:figure.name, kind, ok:result.status === 409 && result.target === null, status:result.status, classification:"review-required" };
+  if (invalid) return { series:series.slug, figure:figure.name, kind, ok:result.status === 409 && result.target === null && result.reason === "figure-needs-review", status:result.status, classification:"review-required" };
   if (result.status !== 302 || !result.target) return { series:series.slug, figure:figure.name, kind, ok:false, status:result.status, classification:result.reason || "no-target" };
   let target;
   try { target = new URL(result.target); } catch { return { series:series.slug, figure:figure.name, kind, ok:false, classification:"invalid-target" }; }
@@ -26,7 +27,8 @@ export function inspectProductHandoff({ series, figure, kind = "active", attribu
     && target.searchParams.get("_nkw") === expected
     && target.searchParams.get("customid") === expectedCustomId
     && target.searchParams.get("campid") === process.env.NEXT_PUBLIC_EPN_CAMPID
-    && (kind === "sold" ? target.searchParams.get("LH_Sold") === "1" : target.searchParams.get("LH_Sold") === null);
+    && auditEpnUrl(target, { kind, requireTracking: true }).ok
+    && (kind === "sold" ? target.searchParams.get("LH_Sold") === "1" && target.searchParams.get("LH_Complete") === "1" : !target.searchParams.has("LH_Sold") && !target.searchParams.has("LH_Complete"));
   return { series:series.slug, figure:figure.name, kind, ok, status:result.status, classification:ok?"verified-offline-search-link":"identity-or-tracking-mismatch" };
 }
 
