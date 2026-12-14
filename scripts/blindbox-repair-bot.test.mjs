@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { diagnoseEpn, scanRoot } from './blindbox-repair-bot.mjs';
 
-const invalidIdentity = f => typeof f.name !== 'string' || !f.name.trim() || /ADD_|placeholder|example\.com/i.test(f.name);
+import { figureHasUnreviewedIdentity as invalidIdentity } from '../lib/epn-figure-guard.mjs';
 const evaluateEligibility = ({ figures: [f] }) => ({ eligible: f.needsReview === false && !invalidIdentity(f) && !/placeholder/i.test(f.evidence) });
 function resolveTarget({ requestUrl }) {
   const campaign = process.env.NEXT_PUBLIC_EPN_CAMPID;
@@ -33,10 +33,10 @@ test('diagnostic fixture: fail-open, broken tracking and thrown exceptions are r
 });
 test('diagnostic fixture: placeholder inventory uses shared predicate across catalogs', () => {
   const report = diagnoseEpn({ ...fixture, catalog: [
-    { path: 'a.json', data: { figures: [{ name: 'ADD_FIGURE' }, { name: 'Real' }] } },
+    { path: 'a.json', data: { figures: [{ name: 'ADD_FIGURE' }, { name: 'INSERT_FIGURE' }, { name: 'REPLACE_FIGURE' }, { name: 'YOUR_FIGURE' }, { name: 'Real' }] } },
     { path: 'b.json', data: { figures: [{ name: 'placeholder' }, { name: 'example.com' }, { name: '' }] } },
   ] });
-  assert.deepEqual(report.placeholders.map(f => f.figure), ['ADD_FIGURE', 'placeholder', 'example.com', '']);
+  assert.deepEqual(report.placeholders.map(f => f.figure), ['ADD_FIGURE', 'INSERT_FIGURE', 'REPLACE_FIGURE', 'YOUR_FIGURE', 'placeholder', 'example.com', '']);
 });
 test('actual checkout resolver and catalog satisfy behavioral diagnostic', async () => {
   const report = await scanRoot(fileURLToPath(new URL('../', import.meta.url)));
