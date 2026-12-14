@@ -26,7 +26,7 @@ test("rejects duplicate or non-line-start repair anchors", () => {
 test("rejects misplaced or repeated existing guards", () => {
   const repaired = repairOutboundSource(base).content;
   const [importAnchor, importLine, lookupAnchor, gateLine] = repaired.trimEnd().split("\n");
-  for (const source of [[importAnchor, importLine, gateLine, lookupAnchor].join("\n") + "\n", repaired + gateLine + "\n"]) {
+  for (const source of [[importAnchor, importLine, gateLine, lookupAnchor].join("\n") + "\n", repaired + gateLine + "\n", [importAnchor, "// gap", importLine, lookupAnchor, gateLine].join("\n") + "\n", repaired + importLine + "\n"]) {
     assert.throws(() => repairOutboundSource(source), /Unrecognized guard variant/);
   }
 });
