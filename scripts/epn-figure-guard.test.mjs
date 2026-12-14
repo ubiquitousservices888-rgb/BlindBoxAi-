@@ -17,6 +17,11 @@ test("missing or non-boolean review state fails closed for direct affiliate link
 test("only an explicit false review marker can proceed", () =>
   assert.equal(figureHasUnreviewedIdentity({ name: "Michael Jordan #1", needsReview: false }), false));
 test("malformed missing identity blocked", () => assert.equal(figureHasUnreviewedIdentity({ name: null }), true));
+test("blank reviewed identities fail closed", () => {
+  for (const name of ["", " ", "\t\n", "\u00a0"]) {
+    assert.equal(figureHasUnreviewedIdentity({ name, needsReview: false }), true);
+  }
+});
 
 import { resolveReadonlyEbayOutboundTarget } from "../lib/ebay-outbound-readonly.mjs";
 
