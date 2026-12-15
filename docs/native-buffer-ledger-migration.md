@@ -1,6 +1,6 @@
 # Governed native Buffer schema candidate — NOT APPLIED
 
-Authority: issue #343; PR #344 remains a draft. No production migration or permission to publish is granted here.
+Authority: issue #343; PR #344 merged at e5a1a34. No production migration or permission to publish is granted here.
 
 ## Canonical SQL and evidence
 
@@ -31,7 +31,7 @@ review. Review commercial disclosures and audience in Buffer and release
 each destination independently. Use the provider draft ID for reconciliation
 after an ambiguous send. Preserve all claims and historical records.
 
-The draft PR retires the legacy owner dispatch, direct video and affiliate image CLI writes,
+The merged source retires the legacy owner dispatch, direct video and affiliate image CLI writes,
 video and affiliate image publishing jobs and legacy Edge publishing actions in source. Old
 deployments, old source checkouts with credentials, reruns of old Actions
 revisions and the hosted Edge Functions need separate operational retirement.
@@ -42,8 +42,7 @@ retirement handlers. Lock workflow reactivation, revoke old publishing
 credentials and verify hosted retirement and production alias revision. Source
 job guards alone cannot retire an existing deployment or historical run. Keep prior queue, feed and attribution evidence. Verify existing
 account permissions and native owner release without upgrading the plan.
-Production status remains unverified until the governed rollout. This draft
-branch has Vercel Git deployment disabled.
+Production status remains unverified until the governed rollout.
 
 Activation requires a separate Ed25519 operations signing authority.
 Configure its PEM public key as `BLINDBOX_NATIVE_RETIREMENT_PUBLIC_KEY`.
