@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Product-specific EPN handoff verification. Offline: no provider calls, clicks, or writes.
 // This verifies exact catalog identity and tracked search-query construction;
+import { buildCustomId, parseAttribution } from "../lib/attribution.mjs";
 // an eBay SEARCH result cannot guarantee an in-stock or exact listing.
 import { allSeries, ebayOutboundPath, epnCustomId } from "../lib/data.js";
 import { resolveReadonlyEbayOutboundTarget } from "../lib/ebay-outbound-readonly.mjs";
@@ -22,8 +23,10 @@ export function inspectProductHandoff({ series, figure, kind = "active", attribu
   const campaign = url.searchParams.get("campaign");
   const source = url.searchParams.get("source");
   const tagged = Boolean(campaign || source);
-  const expectedCustomId = tagged ? epnCustomId({ seriesSlug: series.slug, figure: figure.name, kind, placement: "series_table", campaignId: campaign || "", source: source || "none" }) : result.customId;
-  const ok = Boolean(result.customId) && (!tagged || (result.campaignId === (campaign || "") && result.outboundSource === (source || "none") && result.customId === expectedCustomId)) && target.origin === "https://www.ebay.com" && target.pathname === "/sch/i.html"
+  const expectedCustomId = tagged ? epnCustomId({ seriesSlug: series.slug, figure: figure.name, kind, placement: "series_table", campaignId: campaign || "", source: source || "none" }) : buildCustomId(parseAttribution({
+    vertical: url.searchParams.get("vertical") || "bb", source: "none", itemSlug: figure.name,
+  }));
+  const ok = result.customId === expectedCustomId && (!tagged || (result.campaignId === (campaign || "") && result.outboundSource === (source || "none"))) && target.origin === "https://www.ebay.com" && target.pathname === "/sch/i.html"
     && target.searchParams.get("_nkw") === expected
     && target.searchParams.get("customid") === expectedCustomId
     && target.searchParams.get("campid") === process.env.NEXT_PUBLIC_EPN_CAMPID

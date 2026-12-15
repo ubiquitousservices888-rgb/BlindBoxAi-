@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { diagnoseEpn, scanRoot } from './blindbox-repair-bot.mjs';
 
 import { figureHasUnreviewedIdentity as invalidIdentity } from '../lib/epn-figure-guard.mjs';
-const evaluateEligibility = ({ figures: [f] }) => ({ eligible: f.needsReview === false && !invalidIdentity(f) && !/placeholder/i.test(f.evidence) });
+import { evaluateAffiliateEligibility as evaluateEligibility } from '../lib/market-eligibility.mjs';
 function resolveTarget({ requestUrl }) {
   const campaign = process.env.NEXT_PUBLIC_EPN_CAMPID;
   if (!/^\d{7,12}$/.test(campaign || '')) return { status: 503, target: null, reason: 'epn-tracking-unavailable' };

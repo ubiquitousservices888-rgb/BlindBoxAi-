@@ -33,13 +33,6 @@ test("placeholder products do not produce merchant redirects", () => {
     if(original===undefined) delete process.env.NEXT_PUBLIC_EPN_CAMPID; else process.env.NEXT_PUBLIC_EPN_CAMPID=original;
   }
 });
-test("wrong product target must fail rather than count as valid", () => {
-  const output=inspectProductHandoff({series:fixture,figure:fixture.figures[0],resolver:()=>({
-    status:302,target:"https://www.ebay.com/sch/i.html?_nkw=Wrong+Item&campid=5339000000&customid=wrong",customId:"wrong"
-  })});
-  assert.equal(output.ok,false);
-  assert.equal(output.classification,"identity-or-tracking-mismatch");
-});
 test("bad figure destinations fail closed and catalog audit covers active plus sold", () => {
   const output=inspectProductHandoff({series:fixture,figure:fixture.figures[0],resolver:()=>({status:503,target:null,reason:"epn-tracking-unavailable"})});
   assert.equal(output.ok,false);
@@ -77,17 +70,19 @@ import { buildEbaySearchUrl } from "../lib/affiliate-policy.mjs";
 test("audit rejects incomplete tracking, incorrect history filters and unrelated review denials", () => {
   const prior = process.env.NEXT_PUBLIC_EPN_CAMPID;
   const campid = "5339000000";
-  const customId = "fixture";
+  const customId = "bb.none.figure-alpha";
   process.env.NEXT_PUBLIC_EPN_CAMPID = campid;
   try {
-    const check = (kind, mutate) => {
-      const target = new URL(buildEbaySearchUrl({ query: "POP MART Collection Figure Alpha", kind, campid, customId }));
+    const check = (kind, mutate, id = customId) => {
+      const target = new URL(buildEbaySearchUrl({ query: "POP MART Collection Figure Alpha", kind, campid, customId: id }));
       mutate?.(target);
       return inspectProductHandoff({ series: fixture, figure: fixture.figures[0], kind,
-        resolver: () => ({ status: 302, target: target.href, customId }) }).ok;
+        resolver: () => ({ status: 302, target: target.href, customId: id }) }).ok;
     };
     assert.equal(check("active"), true);
     assert.equal(check("sold"), true);
+    assert.equal(check("active", target => target.searchParams.set("_nkw", "Wrong Item")), false);
+    assert.equal(check("active", null, "bb.none.figure-beta"), false);
     for (const key of ["mkcid", "mkrid", "siteid", "campid", "toolid", "mkevt", "customid"]) {
       assert.equal(check("active", url => url.searchParams.delete(key)), false, key);
     }
