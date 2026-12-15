@@ -163,7 +163,8 @@ test("distinct order evidence stays separate from clicks, transactions and commi
   assert.doesNotMatch(JSON.stringify(summary),/order-1|tx1/);
   assert.equal((await report([a,b.replace("order-1","order-2")])).confirmedCommissionOrders,2);
   assert.equal((await report([a],"ItemId")).confirmedCommissionOrders,null);
-  for (const line of ["1,tx2,approved,1,", "1,tx1,approved,1,other", "1,tx2,pending,1,other", "1,tx2,reversed,1,other"]) {
+  assert.equal((await report([a,"0,tx3,approved,0,order-3"])).confirmedCommissionOrders,1);
+  for (const line of ["0,tx1,approved,0,other","1,tx2,approved,1,", "1,tx1,approved,1,other", "1,tx2,pending,1,other", "1,tx2,reversed,1,other"]) {
     assert.equal((await report([a,line])).confirmedCommissionOrders,null);
   }
 });

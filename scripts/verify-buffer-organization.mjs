@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 // This read proves organization access only, never permission to create posts.
 export async function verifyOrganization({ token, organizationId, fetchImpl = fetch }) {
   if (typeof token !== "string" || !token.trim()) return "BUFFER_API_TOKEN_MISSING";
+  if (organizationId == null || (typeof organizationId === "string" && !organizationId.trim())) return "BUFFER_ORGANIZATION_ID_MISSING";
   if (typeof organizationId !== "string" || !/^[a-f0-9]{24}$/.test(organizationId)) return "BUFFER_ORGANIZATION_ID_INVALID";
   try {
     const response = await fetchImpl("https://api.buffer.com", {

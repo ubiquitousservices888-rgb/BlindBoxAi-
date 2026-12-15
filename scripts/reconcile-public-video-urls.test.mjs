@@ -141,6 +141,7 @@ test("Buffer access requires exact organization and rejects partial errors witho
   });
   assert.equal(await check([{id}]),"ACCESS_VERIFIED");
   assert.equal(await check([{id}],200,null),"ACCESS_VERIFIED");
+  assert.equal(await verifyOrganization({token:"private"}),"BUFFER_ORGANIZATION_ID_MISSING");
   assert.equal(await verifyOrganization({token:"private",organizationId:"bad"}),"BUFFER_ORGANIZATION_ID_INVALID");
   for (const orgs of [[], [{id:"b".repeat(24)}], [{id},{id}]]) {
     assert.equal(await check(orgs),"ORGANIZATION_UNVERIFIED");

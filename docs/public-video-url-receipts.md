@@ -27,7 +27,7 @@ The script reads Buffer GraphQL queries, public platform HTML and bounded review
 The historical job also runs `scripts/reconcile-stuck-video-receipts.mjs`
 against `data/stuck-review-video-receipts-20261115.json` unless cancelled.
 `STUCK_MEDIA_COUNTS` reports aggregate reason codes and `STUCK_REVIEW_SUMMARY`
-reports reviewable and held totals. Exit 0 means all five passed the metadata
+reports reviewable, reviewed and remain unverified totals. Exit 0 means all five passed the metadata
 checks, 2 means unresolved evidence and 1 means the diagnostic failed closed.
 No result permits a retry or publication.
 

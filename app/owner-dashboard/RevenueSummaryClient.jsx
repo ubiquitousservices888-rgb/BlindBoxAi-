@@ -173,7 +173,7 @@ export default function RevenueSummaryClient() {
   const weekAmazon = sumRows(rows.filter((row) => new Date(`${row.date}T00:00:00`).getTime() >= new Date(`${startOfLast7Days()}T00:00:00`).getTime()), "amazon");
   const monthEpn = sumRows(rows.filter((row) => new Date(`${row.date}T00:00:00`).getTime() >= new Date(`${startOfMonth()}T00:00:00`).getTime()), "eBay");
   const monthAmazon = sumRows(rows.filter((row) => new Date(`${row.date}T00:00:00`).getTime() >= new Date(`${startOfMonth()}T00:00:00`).getTime()), "amazon");
-  const reportEpn = { clicks: epn.networkClicks, orders: epn.orders, earnings: epn.earnings, status: epn.status };
+  const reportEpn = { clicks: epn.networkClicks, orders: epn.reportType === "transaction_detail" ? epn.orders : null, earnings: epn.earnings, status: epn.status };
   const reportAmazon = { clicks: amazon.networkClicks, orders: amazon.orders, earnings: amazon.earnings, status: amazon.status };
   const combinedToday = combineValues(today.eBay.earnings, today.amazon.earnings);
   const combinedWeek = combineValues(weekEpn.earnings, weekAmazon.earnings);
