@@ -1,6 +1,24 @@
-# Governed native Buffer schema candidate — NOT APPLIED
+# Governed native Buffer ledger rollout
 
 Authority: issue #343; PR #344 merged at e5a1a34. No production migration or permission to publish is granted here.
+
+## Release identity
+
+The Supabase CLI generated version `20261215131615`. The reviewed payload is
+`supabase/governed/20261215131615_native_buffer_governed_ledger.sql`.
+Its opening fixture comment records its origin. Keep this release outside
+automatic discovery because hosted history differs from the local migration
+directory. Do not push unrelated historical migrations or apply this SQL twice.
+
+Use the Supabase migration API once with name
+`native_buffer_governed_ledger_20261215131615`. The provider assigns its own
+history timestamp. Check both name and object inventory before applying.
+Record the provider version against this release in issue #343. Any existing
+matching entry, partial schema or uncertain result requires reconciliation
+before another write. Keep native delivery off during verification.
+The approved recovery plan preserves all claims, receipts and decisions.
+On failure stop writes, compare with the private baseline and correct forward
+through review. Restoration or destructive action requires separate approval.
 
 ## Canonical SQL and evidence
 

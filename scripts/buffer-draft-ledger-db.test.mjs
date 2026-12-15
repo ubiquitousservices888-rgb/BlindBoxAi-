@@ -13,7 +13,10 @@ test('native draft ledger SQL enforces atomic insert, role separation and immuta
   const header = value => db.exec(`set request.headers = '${JSON.stringify({'x-blindbox-claim-capability': value})}'`);
   try {
     await db.exec('create role anon; create role authenticated; create role service_role bypassrls;');
-    const migration = await readFile(new URL('../tests/fixtures/buffer-native-governed-schema.sql', import.meta.url));
+    const migration = await readFile(new URL('../supabase/governed/20261215131615_native_buffer_governed_ledger.sql', import.meta.url));
+    assert.equal(createHash('sha256').update(migration).digest('hex'),
+      '9a9e4de11021f36833cee77ec4528b6563e125d199871a6bc1684a20e2162759');
+    assert.deepEqual(migration, await readFile(new URL('../tests/fixtures/buffer-native-governed-schema.sql', import.meta.url)));
     const fixture = await readFile(new URL('../tests/fixtures/buffer-native-draft-ledger.sql', import.meta.url));
     const evidence = await readFile(new URL('../tests/fixtures/buffer-native-evidence-store.sql', import.meta.url));
     assert.deepEqual(migration, Buffer.concat([fixture, Buffer.from('\n'), evidence]), 'migration must match both reviewed SQL fixtures byte for byte');
@@ -66,8 +69,7 @@ test('native draft ledger SQL enforces atomic insert, role separation and immuta
   } finally { await db.close(); }
 });
 
-// Until the separately governed production migration is authorized, automatic
-// migration discovery must never find this candidate (including renamed copies).
+// The separately governed release must never be replayed by automatic discovery.
 test('native Buffer disposable schema is isolated from automatic migrations', async () => {
   const dir = new URL('../supabase/migrations/', import.meta.url);
   for (const name of (await readdir(dir)).filter(name => name.endsWith('.sql'))) {
