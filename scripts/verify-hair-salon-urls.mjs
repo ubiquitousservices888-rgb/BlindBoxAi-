@@ -78,6 +78,7 @@ async function verifyReviewedLanding(service) {
   });
   const final = new URL(finalUrl);
   const html = await response.text();
+  assert.match(html, /<h1\b[^>]*>[^]*?Hirono Mist-Walker Plush Pendant<\/h1>/i);
   assert.match(html, /As an eBay Partner, BlindBoxAI may earn a commission/);
   // Parse server-rendered first-party redirect without requesting it: test
   // affiliate campaign retention without recording fake/automated clicks.
@@ -86,6 +87,9 @@ async function verifyReviewedLanding(service) {
   const outbound = new URL(outboundHref.replaceAll("&amp;", "&"), final);
   assert.equal(outbound.origin, final.origin);
   assert.equal(outbound.pathname, "/api/out/ebay");
+  assert.equal(outbound.searchParams.get("series"), "hirono-mist-walker");
+  assert.equal(outbound.searchParams.get("figure"), "The Wingless Follower");
+  assert.equal(outbound.searchParams.get("kind"), "active");
   assert.equal(outbound.searchParams.get("campaign"), campaign);
   assert.equal(outbound.searchParams.get("source"), service);
   console.log(`HIRONO_LANDING_AND_EPN_LINK: VERIFIED_HTTP_200:${service}`);
