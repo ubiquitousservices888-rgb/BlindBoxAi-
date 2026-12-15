@@ -77,6 +77,7 @@ async function verifyReviewedLanding(service) {
       && candidate.pathname.replace(/\/$/, "") === path && candidate.search === url.search,
   });
   const final = new URL(finalUrl);
+  assert.match(response.headers.get("content-type") || "", /text\/html/i);
   const html = await response.text();
   assert.match(html, /<h1\b[^>]*>[^]*?Hirono Mist-Walker Plush Pendant<\/h1>/i);
   assert.match(html, /As an eBay Partner, BlindBoxAI may earn a commission/);
