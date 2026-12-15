@@ -93,7 +93,9 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.16",
-    "@playwright/test": "1.63.0"
+    "@huggingface/transformers": "3.8.1",
+    "@playwright/test": "1.63.0",
+    "kokoro-js": "1.2.1"
   },
   "engines": {
     "node": ">=24.0.0"
@@ -102,6 +104,12 @@
     "undici": "6.29.1",
     "@modelcontextprotocol/client": "2.3.1",
     "@modelcontextprotocol/core": "2.3.1",
-    "zod": "$zod"
+    "zod": "$zod",
+    "@huggingface/transformers": {
+      "sharp": "$sharp"
+    },
+    "onnxruntime-node": {
+      "tar": "8.1.8"
+    }
   }
 }

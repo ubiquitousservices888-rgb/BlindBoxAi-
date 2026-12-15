@@ -17,6 +17,7 @@ test("local renderer requires a model and never replaces a review asset", async 
   await assert.rejects(renderNotes(dir,dest), /Local q8 model/);
   mkdirSync(join(dir,"onnx"));
   writeFileSync(join(dir,"onnx/model_quantized.onnx"), "");
+  await assert.rejects(renderNotes(dir,dest), /Incomplete local Kokoro/);
   writeFileSync(dest, "prior");
   await assert.rejects(renderNotes(dir,dest), /new .mp4/);
   assert.equal(readFileSync(dest,"utf8"), "prior");
