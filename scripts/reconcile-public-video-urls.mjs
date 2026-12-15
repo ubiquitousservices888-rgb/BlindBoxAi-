@@ -95,12 +95,27 @@ export async function reconcilePublicVideoUrls({ inventory, token, organizationI
   return receipts;
 }
 
+// Public Actions logs contain counts only. Raw evidence stays in memory.
+export function receiptCounts(receipts) {
+  const counts = new Map();
+  for (const row of receipts) {
+    const channel = row.channel === "youtube" || row.channel === "tiktok" ? row.channel : "unknown";
+    const reason = row.status === "VERIFIED" ? "METADATA_VERIFIED"
+      : row.reason === "PUBLIC_MEDIA_UNVERIFIED"
+        ? publicProofDiagnostics({ reason: row.publicCheckReason }).publicCheckReason
+        : "RECEIPT_UNVERIFIED";
+    const key = channel + "/" + reason;
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  return Object.fromEntries(counts);
+}
+
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   try {
     const { rows } = JSON.parse(readFileSync(new URL("../data/public-video-receipt-inventory.json", import.meta.url), "utf8"));
     const receipts = await reconcilePublicVideoUrls({ inventory: rows, token: process.env.BUFFER_API_TOKEN, organizationId: process.env.BUFFER_ORGANIZATION_ID });
     console.log(`PUBLIC_URL_RECEIPT_REVISION: ${/^[a-f0-9]{40}$/.test(process.env.GITHUB_SHA || "") ? process.env.GITHUB_SHA : "UNVERIFIED"}`);
-    for (const receipt of receipts) console.log(`PUBLIC_URL_RECEIPT: ${JSON.stringify(receipt)}`);
+    console.log("HISTORICAL_MEDIA_COUNTS: " + JSON.stringify(receiptCounts(receipts)));
     console.log(`PUBLIC_URL_RECONCILIATION: ${receipts.filter(r => r.status === "VERIFIED").length}/${receipts.length} verified; zero publish or database mutations`);
     if (receipts.some(r => r.status !== "VERIFIED")) process.exitCode = 2;
   } catch {

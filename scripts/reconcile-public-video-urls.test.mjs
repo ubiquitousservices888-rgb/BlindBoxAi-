@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { DISCLOSURE } from "../lib/daily-product-pipeline.mjs";
 import { REVIEW_YOUTUBE_CHANNEL_ID } from "../lib/buffer-review-publisher.mjs";
-import { reconcilePublicVideoUrls } from "./reconcile-public-video-urls.mjs";
+import { receiptCounts, reconcilePublicVideoUrls } from "./reconcile-public-video-urls.mjs";
 
 const row = { research_run_id: "rv-0123456789abcdef", video_url: "https://lazzdoadoqzrzlarerfx.supabase.co/storage/v1/object/public/blindboxai-review-videos/media/review/disposable.mp4", buffer_post_ids: { youtube: "known-post" } };
 const post = { id: "known-post", channelId: "yt-channel", status: "sent", externalLink: "https://youtu.be/AbCdEf12345", assets: [{ source: row.video_url }],
@@ -122,5 +122,49 @@ test("a byte-proven approved-host mirror can reconcile, while a hash mismatch ca
     assert.equal(receipt.providerIdentityVerified, true);
     assert.equal(receipt.attributionVerified, true);
     assert.equal(probes, matched ? 1 : 0);
+  }
+});
+
+import { verifyOrganization } from "./verify-buffer-organization.mjs";
+import { probePublicPostHttp } from "../lib/buffer-review-publisher.mjs";
+
+test("Buffer access requires exact organization and rejects partial errors without logging data", async () => {
+  const id = "a".repeat(24);
+  const check = (orgs, status = 200, errors) => verifyOrganization({
+    token: "private", organizationId: id,
+    fetchImpl: async (url,init) => {
+      assert.equal(url, "https://api.buffer.com");
+      assert.equal(init.redirect, "error");
+      assert.doesNotMatch(init.body, /mutation|name/);
+      return Response.json({data:{account:{organizations:orgs}},errors},{status});
+    },
+  });
+  assert.equal(await check([{id}]),"ACCESS_VERIFIED");
+  for (const orgs of [[], [{id:"b".repeat(24)}], [{id},{id}]]) {
+    assert.equal(await check(orgs),"ORGANIZATION_UNVERIFIED");
+  }
+  for (const [code,reason] of [[401,"AUTHENTICATION_FAILED"],[403,"ACCESS_DENIED"],[429,"RATE_LIMITED"]]) {
+    assert.equal(await check([{id}],code),reason);
+  }
+  assert.equal(await check([{id}],200,[{message:"private"}]),"GRAPHQL_FAILURE");
+  assert.equal(await verifyOrganization({token:"",organizationId:id}),"CONFIGURATION_INVALID");
+});
+
+test("sent, attributed YouTube receipts with HTTP 200 and unavailable players stay blocked", async () => {
+  for (const [status,reason] of [["LOGIN_REQUIRED","PUBLIC_PLAYER_LOGIN_REQUIRED"],
+    ["AGE_CHECK_REQUIRED","PUBLIC_PLAYER_AGE_RESTRICTED"],["UNPLAYABLE","PUBLIC_PLAYER_UNPLAYABLE"],
+    ["untrusted raw value","PUBLIC_PLAYER_UNPLAYABLE"]]) {
+    const {input} = options();
+    input.probeImpl = args => probePublicPostHttp({...args,fetchImpl:async () =>
+      new Response("ytInitialPlayerResponse = " + JSON.stringify({
+        playabilityStatus:{status,reason:"sensitive"}, videoDetails:{videoId:"AbCdEf12345"},
+      }),{headers:{"content-type":"text/html"}})});
+    const [receipt] = await reconcilePublicVideoUrls(input);
+    assert.equal(receipt.providerIdentityVerified,true);
+    assert.equal(receipt.attributionVerified,true);
+    assert.equal(receipt.publicHttpStatus,200);
+    assert.equal(receipt.status,"UNVERIFIED");
+    assert.equal(receipt.publicUrl,undefined);
+    assert.deepEqual(receiptCounts([receipt]),{["youtube/"+reason]:1});
   }
 });

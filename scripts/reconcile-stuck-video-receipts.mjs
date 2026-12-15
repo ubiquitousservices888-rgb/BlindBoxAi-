@@ -2,7 +2,7 @@
 // Owner-controlled READ-ONLY diagnostic. Never re-dispatch, republish or backfill.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { reconcilePublicVideoUrls } from "./reconcile-public-video-urls.mjs";
+import { receiptCounts, reconcilePublicVideoUrls } from "./reconcile-public-video-urls.mjs";
 import { summarizeStuckVideoReceipts, validateStuckVideoSnapshot } from "../lib/stuck-video-receipt-recovery.mjs";
 
 export async function runStuckVideoReceiptDiagnostic({
@@ -24,7 +24,11 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
       token: process.env.BUFFER_API_TOKEN,
       organizationId: process.env.BUFFER_ORGANIZATION_ID,
     });
-    console.log("STUCK_REVIEW_RECEIPTS: " + JSON.stringify(report));
+    const counts = receiptCounts(report.results.map(row => ({
+      channel: "youtube", reason: row.reason, publicCheckReason: row.publicCheckReason,
+      status: row.status === "REVIEWABLE_PUBLIC_PROOF" ? "VERIFIED" : "UNVERIFIED",
+    })));
+    console.log("STUCK_MEDIA_COUNTS: " + JSON.stringify(counts));
     console.log("STUCK_REVIEW_SUMMARY: " + report.reviewable + "/" + report.reviewed +
       " public proofs ready for separate owner review; " + report.unresolved + " remain unverified; zero writes; zero posts");
     if (report.unresolved) process.exitCode = 2;
