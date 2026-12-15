@@ -14,7 +14,7 @@ function assertTrackedEbayRedirect(response) {
   assert.equal(url.searchParams.get("campid"), CAMPID);
 }
 
-test("all eBay outbound routes still redirect when the shared classifier throws", async (t) => {
+test("classifier failure preserves approved redirects and denies unreviewed series identities", async (t) => {
   const prior = {
     nextPublic: process.env.NEXT_PUBLIC_EPN_CAMPID,
     epnCampaign: process.env.EBAY_EPN_CAMPAIGN_ID,
@@ -96,7 +96,7 @@ test("all eBay outbound routes still redirect when the shared classifier throws"
     },
   });
 
-  const [{ GET: seriesGet }, { GET: liveGet }, { GET: offerGet }, { GET: ownerCardGet }] =
+  const [{ GET: seriesGet, HEAD: seriesHead }, { GET: liveGet }, { GET: offerGet }, { GET: ownerCardGet }] =
     await Promise.all([
       import("../app/api/out/ebay/route.js?fail-open-route-test"),
       import("../app/api/out/ebay-live/route.js?fail-open-route-test"),
@@ -141,10 +141,35 @@ test("all eBay outbound routes still redirect when the shared classifier throws"
 
   for (const routeCase of cases) {
     const response = await routeCase.handler(routeCase.request);
-    assertTrackedEbayRedirect(response);
+    if (routeCase.name === "series route") {
+      // Source fixture is explicitly needsReview=true; buyer redirect must fail closed.
+      assert.equal(response.status, 409);
+      assert.equal(response.headers.get("location"), null);
+    } else {
+      assertTrackedEbayRedirect(response);
+    }
   }
-  assert.equal(recordedClicks, 4, "valid redirects schedule mocked telemetry");
+  assert.equal(recordedClicks, 3, "only approved-path redirects schedule mocked telemetry");
   assert.equal(browseCalls, 2, "two legitimate live-item lookups occurred");
+
+  // HEAD is an actual first-party route invocation, not a source-text match.
+  // The mocked telemetry and provider counters must remain unchanged.
+  const { allSeries, ebayOutboundPath } = await import("../lib/data.js");
+  const { figureHasUnreviewedIdentity } = await import("../lib/epn-figure-guard.mjs");
+  const eligibleSeries = allSeries().find(s => s.figures.some(f => !figureHasUnreviewedIdentity(f)));
+  assert.ok(eligibleSeries, "catalog must contain a reviewed identity for the positive HEAD case");
+  const reviewedFigure = eligibleSeries.figures.find(f => !figureHasUnreviewedIdentity(f));
+  const headUrl = new URL(ebayOutboundPath(eligibleSeries.slug, reviewedFigure.name, "active", { campaignId: "qa-head", source: "youtube" }), "https://blindboxai.com");
+  const beforeHeadClicks = recordedClicks;
+  const beforeHeadBrowse = browseCalls;
+  const approvedHead = await seriesHead(new Request(headUrl, { method: "HEAD" }));
+  assertTrackedEbayRedirect(approvedHead);
+  assert.ok(new URL(approvedHead.headers.get("location")).searchParams.get("customid").endsWith("ceqaheadxyoutube"));
+  const blockedHead = await seriesHead(new Request(cases[0].request.url, { method: "HEAD" }));
+  assert.equal(blockedHead.status, 409);
+  assert.equal(blockedHead.headers.get("location"), null);
+  assert.equal(recordedClicks, beforeHeadClicks);
+  assert.equal(browseCalls, beforeHeadBrowse);
   for (const classification of ["bot", "prefetch", "head"]) {
     classifierMode = classification;
     const prior = recordedClicks;
@@ -166,6 +191,9 @@ test("all eBay outbound routes still redirect when the shared classifier throws"
     if (invalid === undefined) delete process.env.NEXT_PUBLIC_EPN_CAMPID;
     else process.env.NEXT_PUBLIC_EPN_CAMPID = invalid;
     const before = recordedClicks;
+    const badHead = await seriesHead(new Request(headUrl, { method: "HEAD" }));
+    assert.equal(badHead.status, 503);
+    assert.equal(badHead.headers.get("location"), null);
     for (const routeCase of classicRoutes) {
       const response = await routeCase.handler(routeCase.request);
       assert.equal(response.status, 503, String(invalid) + "/" + routeCase.name);

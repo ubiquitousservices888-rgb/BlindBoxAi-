@@ -59,20 +59,31 @@ test("sample supported series retains campaign and source in first-party outboun
         requestUrl: outbound.toString(),
         referer: landing.toString(),
       });
-      assert.equal(resolved.status, 302, resolved.reason || "unexpected outbound rejection");
-      assert.equal(resolved.campaignId, campaign);
-      assert.equal(resolved.outboundSource, platform);
-      assert.equal(resolved.customId, epnCustomId({
+      // Social campaign parameters survive to the first-party link, but this
+      // catalog figure is unreviewed and must not redirect a buyer.
+      assert.equal(resolved.status, 409, resolved.reason || "expected review gate");
+      assert.equal(resolved.reason, "figure-needs-review");
+      assert.equal(resolved.target, null);
+
+      // Only a synthetic reviewed fixture can exercise the positive redirect.
+      // Never change production catalog review flags to make this test pass.
+      const reviewedSeries = { slug: MACARON_SLUG, name: "Fixture Collection", brand: "Fixture",
+        figures: [{ name: "Blueberry Macaron", needsReview: false }] };
+      const approved = resolveReadonlyEbayOutboundTarget({
+        requestUrl: outbound.toString(), referer: landing.toString(),
+        getSeriesFn: slug => slug === MACARON_SLUG ? reviewedSeries : null,
+      });
+      assert.equal(approved.status, 302);
+      const target = new URL(approved.target);
+      const expectedCustomId = epnCustomId({
         seriesSlug: MACARON_SLUG, figure: "Blueberry Macaron",
-        kind: "active", placement: "series_table",
-        campaignId: campaign, source: platform,
-      }));
-      const target = new URL(resolved.target);
-      assert.equal(target.protocol, "https:");
-      assert.match(target.hostname, /(^|\.)ebay\.com$/);
+        kind: "active", placement: "series_table", campaignId: campaign, source: platform,
+      });
       assert.equal(target.searchParams.get("campid"), "5339000000");
-      assert.ok(resolved.customId, "expected a nonempty EPN Custom ID");
-      assert.equal(target.searchParams.get("customid"), resolved.customId);
+      assert.equal(target.searchParams.get("customid"), expectedCustomId);
+      assert.equal(approved.customId, expectedCustomId);
+      assert.equal(approved.campaignId, campaign);
+      assert.equal(approved.outboundSource, platform);
     }
   } finally {
     if (previousCampaign === undefined) delete process.env.NEXT_PUBLIC_EPN_CAMPID;

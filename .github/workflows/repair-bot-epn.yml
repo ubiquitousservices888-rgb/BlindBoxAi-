@@ -1,0 +1,37 @@
+name: BlindBoxAI Repair Bot - EPN repairs
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  epn-diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - name: Check repair bot syntax
+        run: |
+          node --check scripts/blindbox-repair-bot.mjs
+          node --check scripts/blindbox-repair-bot.test.mjs
+          node --check scripts/epn-product-handoff-audit.mjs
+          node --check scripts/epn-product-handoff-audit.test.mjs
+          node --check scripts/blindbox-repair-bot-fix.mjs
+          node --check scripts/blindbox-repair-bot-fix.test.mjs
+      - name: Run repair bot and EPN guard tests
+        run: node --test scripts/blindbox-repair-bot.test.mjs scripts/epn-figure-guard.test.mjs scripts/blindbox-repair-bot-fix.test.mjs scripts/epn-product-handoff-audit.test.mjs
+      - name: Run EPN source diagnostic
+        run: node scripts/blindbox-repair-bot.mjs . repair-bot-results.json
+      - name: Audit exact product handoffs offline
+        run: node scripts/epn-product-handoff-audit.mjs product-handoff-results.json
+      - name: Upload diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: blindboxai-epn-diagnostics
+          path: |
+            repair-bot-results.json
+            product-handoff-results.json
+          if-no-files-found: warn
