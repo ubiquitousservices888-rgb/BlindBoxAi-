@@ -86,6 +86,8 @@ export default function EpnLiveCheck() {
       {report ? <div role="status" style={{ marginTop: 16, overflowWrap: "anywhere" }}>
         <p><strong>Authenticated eBay transaction-detail report received.</strong></p>
         <p>Report period: {report.startDate} through {report.endDate}</p>
+        <p>Matched clicks: {blocked ? "Withheld" : report.matchedClicks ?? "Unavailable"}</p>
+        <p>Distinct orders with approved commissions: {blocked ? "Withheld" : report.confirmedCommissionOrders ?? "Unavailable"}</p>
         <p>Approved BlindBoxAI transactions: {report.matchedApprovedTransactions ?? "Unavailable"}</p>
         <p>Pending rows: {report.pendingRows ?? "Unavailable"}</p>
         <p>Reversed rows: {report.reversedRows ?? "Unavailable"}</p>
@@ -96,6 +98,7 @@ export default function EpnLiveCheck() {
           ? "The report contains pending, reversed or conflicting data requiring reconciliation. Do not treat these figures as final revenue."
           : "This is a rolling report window, not a lifetime revenue or payout confirmation."}</p>
         <p>Stored: No. Payout verified: No.</p>
+        <p>Payment settlement, cash received and net profit each require separate evidence.</p>
       </div> : null}
     </section>
   );

@@ -52,13 +52,13 @@ function startOfLast7Days() {
   return date.toISOString().slice(0, 10);
 }
 
-function ProviderSummary({ title, data }) {
+function ProviderSummary({ title, data, countLabel = "Orders" }) {
   return (
     <section style={{ border: "1px solid currentColor", borderRadius: 12, padding: 16 }}>
       <h3 style={{ marginTop: 0 }}>{title}</h3>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
         <Stat label="Clicks" value={metricNumber(data.clicks, data.status)} />
-        <Stat label="Orders" value={metricNumber(data.orders, data.status)} />
+        <Stat label={countLabel} value={metricNumber(data.orders, data.status)} />
         <Stat label="Confirmed earnings" value={metricMoney(data.earnings, data.status)} />
       </div>
     </section>
@@ -173,7 +173,7 @@ export default function RevenueSummaryClient() {
   const weekAmazon = sumRows(rows.filter((row) => new Date(`${row.date}T00:00:00`).getTime() >= new Date(`${startOfLast7Days()}T00:00:00`).getTime()), "amazon");
   const monthEpn = sumRows(rows.filter((row) => new Date(`${row.date}T00:00:00`).getTime() >= new Date(`${startOfMonth()}T00:00:00`).getTime()), "eBay");
   const monthAmazon = sumRows(rows.filter((row) => new Date(`${row.date}T00:00:00`).getTime() >= new Date(`${startOfMonth()}T00:00:00`).getTime()), "amazon");
-  const reportEpn = { clicks: epn.networkClicks, orders: epn.orders, earnings: epn.earnings, status: epn.status };
+  const reportEpn = { clicks: epn.networkClicks, orders: epn.reportType === "transaction_detail" ? epn.orders : null, earnings: epn.earnings, status: epn.status };
   const reportAmazon = { clicks: amazon.networkClicks, orders: amazon.orders, earnings: amazon.earnings, status: amazon.status };
   const combinedToday = combineValues(today.eBay.earnings, today.amazon.earnings);
   const combinedWeek = combineValues(weekEpn.earnings, weekAmazon.earnings);
@@ -193,7 +193,7 @@ export default function RevenueSummaryClient() {
     </section>
 
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 12 }}>
-      <ProviderSummary title="eBay Partner Network" data={reportEpn} />
+      <ProviderSummary title="eBay Partner Network" countLabel="Commission transactions" data={reportEpn} />
       <ProviderSummary title="Amazon Associates" data={reportAmazon} />
     </div>
 
@@ -207,6 +207,8 @@ export default function RevenueSummaryClient() {
         {epnLive ? <div role="status" style={{ border: "1px solid currentColor", padding: 12, borderRadius: 8 }}>
           <p><strong>Authenticated provider report received.</strong> No report or commission record has been saved by this check.</p>
           <p>Provider report type: {epnLive.reportType === "transaction_detail" ? "Transaction detail" : "Unverified report type"}</p>
+          <p>Matched clicks: {epnLive.reconciliationRequired ? "Withheld" : numberOrStatus(epnLive.matchedClicks, UNAVAILABLE_IN_REPORT)}</p>
+          <p>Distinct orders with approved commissions: {epnLive.reconciliationRequired ? "Withheld" : numberOrStatus(epnLive.confirmedCommissionOrders, UNAVAILABLE_IN_REPORT)}</p>
           <p>Approved BlindBoxAI transaction count: {numberOrStatus(epnLive.matchedApprovedTransactions)}</p>
           <p>Eligible commissions in this report window: {epnLive.reconciliationRequired ? "Withheld pending historical reconciliation" : money(epnLive.matchedApprovedEarningsUSD, UNAVAILABLE_IN_REPORT)}</p>
           <p>Pending rows: {numberOrStatus(epnLive.pendingRows)}. Reversed rows: {numberOrStatus(epnLive.reversedRows)}.</p>

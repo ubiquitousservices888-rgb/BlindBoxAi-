@@ -38,3 +38,42 @@ test("every review scene includes readable captions, illustration label and affi
     assert.throws(() => panel([...scenes[0].slice(0,4),invalid],0), /Caption exceeds/);
   }
 });
+
+import { stageFieldNotes, verifyTicket, verifyStoredCut, verifyStagedCut } from "../lib/field-notes-staging.mjs";
+import { REVIEW_OBJECT_PREFIX } from "../lib/hair-salon-asset.mjs";
+
+const path = "media/review/sha256-b0e32a165e3198c31c80313478a8da28ea81ba86fbf3f850fabc3a93e2fd7b5f.mp4";
+
+test("queue readback must preserve exact media, run, campaign and unapproved state", () => {
+  const result = {state:"READY_FOR_REVIEW",approved:false,videoUrl:REVIEW_OBJECT_PREFIX+path,
+    title:"Pokémon Mew ex collector check | 152/128 vs 158/128",
+    researchRunId:"rv-5e5f97f4abc5a426",campaignId:"bb-rv-5e5f97f4abc5a426"};
+  assert.deepEqual(verifyStagedCut(result),{run:result.researchRunId,approved:false});
+  for (const key of Object.keys(result)) {
+    assert.throws(()=>verifyStagedCut({...result,[key]:key==="approved" ? true : "changed"}),/identity unconfirmed/);
+  }
+});
+
+test("stored media with altered bytes is rejected even with expected response metadata", async () => {
+  const headers = {"content-type":"video/mp4","content-length":"1485600"};
+  await assert.rejects(verifyStoredCut(new Response(Buffer.alloc(1485600),{headers})), /media changed/);
+  await assert.rejects(verifyStoredCut(new Response(Buffer.alloc(1485601),{headers})), /Oversized/);
+});
+
+test("wrong cut or missing upload credential never contacts storage", async () => {
+  let calls = 0;
+  const transport = () => {calls++;};
+  await assert.rejects(stageFieldNotes(Buffer.alloc(1485600),"test",transport),/cut mismatch/);
+  await assert.rejects(stageFieldNotes(Buffer.alloc(0),"",transport),/authorization/);
+  assert.equal(calls,0);
+});
+
+test("signed ticket must bind the exact storage origin, bucket and immutable path", () => {
+  const publicUrl = REVIEW_OBJECT_PREFIX + path;
+  const signedUrl = publicUrl.replace("/object/public/","/object/upload/sign/")+"?token=fixture";
+  assert.equal(verifyTicket({path,publicUrl,signedUrl}).href,signedUrl);
+  for (const bad of [signedUrl.replace(".supabase.co",".invalid"), signedUrl+"&token=second",
+      signedUrl.replace(path,"other.mp4"), publicUrl, signedUrl+"#fragment"]) {
+    assert.throws(()=>verifyTicket({path,publicUrl,signedUrl:bad}));
+  }
+});

@@ -22,7 +22,14 @@ Deploy the updated `review-video-queue` function before exercising a live publis
 
 The existing Buffer organization diagnostic now runs `scripts/reconcile-public-video-urls.mjs` against `data/public-video-receipt-inventory.json`. It runs manually or when the diagnostic, runtime libraries, inventory or its workflow changes on reviewed main; there is no new schedule. The checked-in inventory is a dated allowlist of exact stored provider IDs and approved source MP4 URLs. The diagnostic derives a canonical platform URL from the exact Buffer receipt. A `candidatePublicUrl` on an UNVERIFIED record is only a provider-reported location; it is not a verified media receipt. The inventory is not a credential or publication instruction.
 
-The script reads Buffer GraphQL queries, public platform HTML and bounded review-storage MP4 bodies when an alternate source needs a byte comparison. It requires the currently approved exact destination, the known post ID, matching source MP4, disclosure, per-video campaign/source and public metadata before returning a verified receipt. It outputs fixed reason codes and approved receipt fields, never provider captions, token values or raw errors. Missing IDs and unmatched evidence remain unverified, with exit code 2. No title search, upload, provider mutation, affiliate outbound click, database write or automatic repost exists in this diagnostic.
+The script reads Buffer GraphQL queries, public platform HTML and bounded review-storage MP4 bodies when an alternate source needs a byte comparison. It requires the currently approved exact destination, the known post ID, matching source MP4, disclosure, per-video campaign/source and public metadata before returning a verified receipt. The workflow first checks exact configured organization membership. The historical job separately reports aggregate counts and fixed failure codes only. No provider IDs, candidate links, captions, tokens or raw errors belong in public logs. Missing IDs and unmatched evidence remain unverified, with exit code 2. No title search, upload, provider mutation, affiliate outbound click, database write or automatic repost exists in this diagnostic.
+
+The historical job also runs `scripts/reconcile-stuck-video-receipts.mjs`
+against `data/stuck-review-video-receipts-20261115.json` unless cancelled.
+`STUCK_MEDIA_COUNTS` reports aggregate reason codes and `STUCK_REVIEW_SUMMARY`
+reports reviewable, reviewed and remain unverified totals. Exit 0 means all five passed the metadata
+checks, 2 means unresolved evidence and 1 means the diagnostic failed closed.
+No result permits a retry or publication.
 
 Failed public checks retain fixed reasons for HTTP status, redirect, body limits, missing/unplayable/private metadata or a media-ID mismatch. Source failures retain counts, match classifications and safe hostnames, plus SHA-256 digests and byte lengths when a complete mirror comparison is available. They never expose source paths, signed query strings or raw errors. These diagnostics do not relax any publication gate.
 

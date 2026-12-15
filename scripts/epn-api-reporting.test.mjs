@@ -140,8 +140,31 @@ test("authenticated empty transaction CSV is a zero-row diagnostic, not proof of
   });
   assert.equal(summary.reportType, "transaction_detail");
   assert.equal(summary.rowsParsed, 0);
+  assert.equal(summary.confirmedCommissionOrders, 0);
   assert.equal(summary.matchedApprovedTransactions, 0);
   assert.equal(summary.matchedApprovedEarningsUSD, 0);
   assert.equal(summary.persisted, false);
   assert.equal(summary.verifiedProviderPayout, false);
+});
+
+test("distinct order evidence stays separate from clicks, transactions and commission amounts", async () => {
+  const report = async (lines, column="OrderId") => inspectEpnTdr({
+    accountSid:input.accountSid, authToken:input.authToken,
+    fetchImpl:async () => new Response(["CustomId,Earnings,EpnTransactionId,Status,Clicks,"+column,
+      ...lines.map(row => "bb-rv-0123456789abcdef,"+row)].join("\n"),{headers:{"content-type":"text/csv"}}),
+  });
+  const a="2.00,tx1,approved,3,order-1", b="1.00,tx2,approved,1,order-1";
+  const summary=await report([a,b,a]);
+  assert.equal(summary.confirmedCommissionOrders,1);
+  assert.equal(summary.matchedApprovedTransactions,2);
+  assert.equal(summary.matchedClicks,4);
+  assert.equal(summary.matchedApprovedEarningsUSD,3);
+  assert.equal(summary.verifiedProviderPayout,false);
+  assert.doesNotMatch(JSON.stringify(summary),/order-1|tx1/);
+  assert.equal((await report([a,b.replace("order-1","order-2")])).confirmedCommissionOrders,2);
+  assert.equal((await report([a],"ItemId")).confirmedCommissionOrders,null);
+  assert.equal((await report([a,"0,tx3,approved,0,order-3"])).confirmedCommissionOrders,1);
+  for (const line of ["0,tx1,approved,0,other","1,tx2,approved,1,", "1,tx1,approved,1,other", "1,tx2,pending,1,other", "1,tx2,reversed,1,other"]) {
+    assert.equal((await report([a,line])).confirmedCommissionOrders,null);
+  }
 });

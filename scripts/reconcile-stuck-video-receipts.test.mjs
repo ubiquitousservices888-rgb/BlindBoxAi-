@@ -130,6 +130,7 @@ test("workflow runs both diagnostics on ordinary failure, but not after cancella
   const workflow = readFileSync(new URL("../.github/workflows/buffer-organization-diagnostic.yml", import.meta.url), "utf8");
   const runner = readFileSync(new URL("./reconcile-stuck-video-receipts.mjs", import.meta.url), "utf8");
   assert.match(workflow, /workflow_dispatch:/);
+  assert.match(workflow, /needs: buffer-organization\s+if: \$\{\{ !cancelled\(\) \}\}/);
   assert.match(workflow, /branches:\s*\n\s*-\s+main/);
   assert.match(workflow, /run: node scripts\/reconcile-stuck-video-receipts\.mjs/);
   assert.match(workflow, /if: \$\{\{ !cancelled\(\) \}\}/);
