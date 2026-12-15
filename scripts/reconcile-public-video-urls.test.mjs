@@ -168,3 +168,13 @@ test("sent, attributed YouTube receipts with HTTP 200 and unavailable players st
     assert.deepEqual(receiptCounts([receipt]),{["youtube/"+reason]:1});
   }
 });
+
+test("receipt counts keep distinct failure categories and discard arbitrary strings", () => {
+  const reasons = ["MISSING_PROVIDER_POST_ID","EXACT_DESTINATION_UNAVAILABLE","PROVIDER_NOT_SENT",
+    "PROVIDER_RECEIPT_UNAVAILABLE","PROVIDER_IDENTITY_MISMATCH","APPROVED_ATTRIBUTION_UNVERIFIED",
+    "APPROVED_MEDIA_IDENTITY_UNVERIFIED"];
+  const counts = receiptCounts([...reasons,"PRIVATE_UNTRUSTED"].map(reason => ({channel:"youtube",reason})));
+  for (const reason of reasons) assert.equal(counts["youtube/"+reason],1);
+  assert.equal(counts["youtube/RECEIPT_UNVERIFIED"],1);
+  assert.doesNotMatch(JSON.stringify(counts),/PRIVATE_UNTRUSTED/);
+});

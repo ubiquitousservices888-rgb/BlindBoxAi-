@@ -95,6 +95,12 @@ export async function reconcilePublicVideoUrls({ inventory, token, organizationI
   return receipts;
 }
 
+const receiptReasons = new Set([
+  "MISSING_PROVIDER_POST_ID", "EXACT_DESTINATION_UNAVAILABLE", "PROVIDER_RECEIPT_UNAVAILABLE",
+  "PROVIDER_IDENTITY_MISMATCH", "PROVIDER_NOT_SENT", "APPROVED_ATTRIBUTION_UNVERIFIED",
+  "APPROVED_MEDIA_IDENTITY_UNVERIFIED",
+]);
+
 // Public Actions logs contain counts only. Raw evidence stays in memory.
 export function receiptCounts(receipts) {
   const counts = new Map();
@@ -103,7 +109,7 @@ export function receiptCounts(receipts) {
     const reason = row.status === "VERIFIED" ? "METADATA_VERIFIED"
       : row.reason === "PUBLIC_MEDIA_UNVERIFIED"
         ? publicProofDiagnostics({ reason: row.publicCheckReason }).publicCheckReason
-        : "RECEIPT_UNVERIFIED";
+        : receiptReasons.has(row.reason) ? row.reason : "RECEIPT_UNVERIFIED";
     const key = channel + "/" + reason;
     counts.set(key, (counts.get(key) || 0) + 1);
   }

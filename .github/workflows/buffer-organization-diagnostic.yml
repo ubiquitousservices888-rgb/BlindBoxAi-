@@ -40,6 +40,7 @@ jobs:
   historical-playback:
     name: Historical public media evidence
     needs: buffer-organization
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
