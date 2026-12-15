@@ -1,6 +1,11 @@
 {
   "_comment": "Owner-chosen landing page per approved review video. Each entry is bound to the exact video_url, so replaced media loses its landing and is blocked again. path must be a /series/<slug> page or a guide in lib/review-landing.mjs QUALIFYING_GUIDES. vertical states the video's topic (pokemon_tcg or pop_mart) and is only used when the stored row is other_collectible; it must agree with any specific stored topic.",
   "landings": {
+    "rv-5e5f97f4abc5a426": {
+      "video_url": "https://lazzdoadoqzrzlarerfx.supabase.co/storage/v1/object/public/blindboxai-review-videos/media/review/sha256-b0e32a165e3198c31c80313478a8da28ea81ba86fbf3f850fabc3a93e2fd7b5f.mp4",
+      "path": "/guides/mew-ex-152-vs-158",
+      "vertical": "pokemon_tcg"
+    },
     "rv-9c5d343830fb30a8": {
       "video_url": "https://lazzdoadoqzrzlarerfx.supabase.co/storage/v1/object/public/blindboxai-review-videos/media/review/1790216466129-3143.mp4",
       "path": "/guides/mew-ex-152-vs-158",

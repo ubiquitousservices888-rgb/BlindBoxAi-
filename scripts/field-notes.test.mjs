@@ -38,3 +38,38 @@ test("every review scene includes readable captions, illustration label and affi
     assert.throws(() => panel([...scenes[0].slice(0,4),invalid],0), /Caption exceeds/);
   }
 });
+
+import { stageFieldNotes, verifyTicket, fieldNotesPreview } from "../lib/field-notes-staging.mjs";
+import { DISCLOSURE } from "../lib/video-pipeline.mjs";
+import { REVIEW_OBJECT_PREFIX } from "../lib/hair-salon-asset.mjs";
+
+test("measured cut uses canonical Mew landing, distinct destinations and exact campaign", () => {
+  const captions = fieldNotesPreview();
+  assert.deepEqual(captions.map(c => c.channel), ["youtube","tiktok"]);
+  for (const item of captions) {
+    const link = new URL(item.trackedCta);
+    assert.equal(link.pathname, "/guides/mew-ex-152-vs-158");
+    assert.equal(link.searchParams.get("campaign"),"bb-rv-5e5f97f4abc5a426");
+    assert.equal(link.searchParams.get("source"), item.channel);
+    assert.ok(item.caption.includes(DISCLOSURE));
+  }
+});
+
+test("wrong cut or missing upload credential never contacts storage", async () => {
+  let calls = 0;
+  const transport = () => {calls++;};
+  await assert.rejects(stageFieldNotes(Buffer.alloc(1485600),"test",transport),/cut mismatch/);
+  await assert.rejects(stageFieldNotes(Buffer.alloc(0),"",transport),/authorization/);
+  assert.equal(calls,0);
+});
+
+test("signed ticket must bind the exact storage origin, bucket and immutable path", () => {
+  const path = "media/review/sha256-b0e32a165e3198c31c80313478a8da28ea81ba86fbf3f850fabc3a93e2fd7b5f.mp4";
+  const publicUrl = REVIEW_OBJECT_PREFIX + path;
+  const signedUrl = publicUrl.replace("/object/public/","/object/upload/sign/")+"?token=fixture";
+  assert.equal(verifyTicket({path,publicUrl,signedUrl}).href,signedUrl);
+  for (const bad of [signedUrl.replace(".supabase.co",".invalid"), signedUrl+"&token=second",
+      signedUrl.replace(path,"other.mp4"), publicUrl, signedUrl+"#fragment"]) {
+    assert.throws(()=>verifyTicket({path,publicUrl,signedUrl:bad}));
+  }
+});

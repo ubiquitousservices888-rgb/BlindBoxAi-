@@ -16,6 +16,10 @@ if (command === "validate") {
   const products = read(dataFile).products ?? [];
   for (const product of products) validateVerifiedProduct(product);
   console.log(`Validated ${products.length} verified video product(s).`);
+} else if (command === "stage-field-notes") {
+  const { stageFieldNotes } = await import("../lib/field-notes-staging.mjs");
+  await stageFieldNotes(fs.readFileSync(arg("input")), process.env.EVIDENCE_UPLOAD_CODE);
+  console.log("FIELD_NOTES_REVIEW_QUEUE: STAGED_UNAPPROVED");
 } else if (command === "field-notes") {
   const { renderNotes } = await import("../lib/field-notes.mjs");
   await renderNotes(arg("model"), arg("output"));
