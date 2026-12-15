@@ -207,7 +207,7 @@ export default function RevenueSummaryClient() {
         {epnLive ? <div role="status" style={{ border: "1px solid currentColor", padding: 12, borderRadius: 8 }}>
           <p><strong>Authenticated provider report received.</strong> No report or commission record has been saved by this check.</p>
           <p>Provider report type: {epnLive.reportType === "transaction_detail" ? "Transaction detail" : "Unverified report type"}</p>
-          <p>Matched clicks: {numberOrStatus(epnLive.matchedClicks, UNAVAILABLE_IN_REPORT)}</p>
+          <p>Matched clicks: {epnLive.reconciliationRequired ? "Withheld" : numberOrStatus(epnLive.matchedClicks, UNAVAILABLE_IN_REPORT)}</p>
           <p>Distinct orders with approved commissions: {epnLive.reconciliationRequired ? "Withheld" : numberOrStatus(epnLive.confirmedCommissionOrders, UNAVAILABLE_IN_REPORT)}</p>
           <p>Approved BlindBoxAI transaction count: {numberOrStatus(epnLive.matchedApprovedTransactions)}</p>
           <p>Eligible commissions in this report window: {epnLive.reconciliationRequired ? "Withheld pending historical reconciliation" : money(epnLive.matchedApprovedEarningsUSD, UNAVAILABLE_IN_REPORT)}</p>

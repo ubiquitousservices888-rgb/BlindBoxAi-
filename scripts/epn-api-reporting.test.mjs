@@ -140,6 +140,7 @@ test("authenticated empty transaction CSV is a zero-row diagnostic, not proof of
   });
   assert.equal(summary.reportType, "transaction_detail");
   assert.equal(summary.rowsParsed, 0);
+  assert.equal(summary.confirmedCommissionOrders, 0);
   assert.equal(summary.matchedApprovedTransactions, 0);
   assert.equal(summary.matchedApprovedEarningsUSD, 0);
   assert.equal(summary.persisted, false);

@@ -86,7 +86,7 @@ export default function EpnLiveCheck() {
       {report ? <div role="status" style={{ marginTop: 16, overflowWrap: "anywhere" }}>
         <p><strong>Authenticated eBay transaction-detail report received.</strong></p>
         <p>Report period: {report.startDate} through {report.endDate}</p>
-        <p>Matched clicks: {report.matchedClicks ?? "Unavailable"}</p>
+        <p>Matched clicks: {blocked ? "Withheld" : report.matchedClicks ?? "Unavailable"}</p>
         <p>Distinct orders with approved commissions: {blocked ? "Withheld" : report.confirmedCommissionOrders ?? "Unavailable"}</p>
         <p>Approved BlindBoxAI transactions: {report.matchedApprovedTransactions ?? "Unavailable"}</p>
         <p>Pending rows: {report.pendingRows ?? "Unavailable"}</p>
