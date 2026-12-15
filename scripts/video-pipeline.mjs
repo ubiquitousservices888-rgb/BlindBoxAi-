@@ -16,6 +16,9 @@ if (command === "validate") {
   const products = read(dataFile).products ?? [];
   for (const product of products) validateVerifiedProduct(product);
   console.log(`Validated ${products.length} verified video product(s).`);
+} else if (command === "field-notes") {
+  const { renderNotes } = await import("../lib/field-notes.mjs");
+  await renderNotes(arg("model"), arg("output"));
 } else if (command === "daily") {
   if (process.env.ALLOW_MANUAL_VIDEO_RENDER !== "true") {
     throw new Error("Video rendering is paused. Set ALLOW_MANUAL_VIDEO_RENDER=true only for an owner-reviewed manual run.");
