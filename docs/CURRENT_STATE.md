@@ -55,7 +55,7 @@ Do not use an old branch as evidence of current behavior.
 
 ## Canonical owner-reviewed video path
 
-Draft PR #344 contains the source cutover to native Buffer. The production
+Merged PR #344 (e5a1a34) contains the source cutover to native Buffer. The production
 change remains pending separate authorization, deployment and verification.
 The dashboard requests a YouTube or TikTok draft using an exact review run.
 The server loads signed clearance, current queue identity and the canonical
