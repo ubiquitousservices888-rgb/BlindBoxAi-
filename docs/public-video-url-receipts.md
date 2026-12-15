@@ -24,6 +24,13 @@ The existing Buffer organization diagnostic now runs `scripts/reconcile-public-v
 
 The script reads Buffer GraphQL queries, public platform HTML and bounded review-storage MP4 bodies when an alternate source needs a byte comparison. It requires the currently approved exact destination, the known post ID, matching source MP4, disclosure, per-video campaign/source and public metadata before returning a verified receipt. The workflow first checks exact configured organization membership. The historical job separately reports aggregate counts and fixed failure codes only. No provider IDs, candidate links, captions, tokens or raw errors belong in public logs. Missing IDs and unmatched evidence remain unverified, with exit code 2. No title search, upload, provider mutation, affiliate outbound click, database write or automatic repost exists in this diagnostic.
 
+The historical job also runs `scripts/reconcile-stuck-video-receipts.mjs`
+against `data/stuck-review-video-receipts-20261115.json` unless cancelled.
+`STUCK_MEDIA_COUNTS` reports aggregate reason codes and `STUCK_REVIEW_SUMMARY`
+reports reviewable and held totals. Exit 0 means all five passed the metadata
+checks, 2 means unresolved evidence and 1 means the diagnostic failed closed.
+No result permits a retry or publication.
+
 Failed public checks retain fixed reasons for HTTP status, redirect, body limits, missing/unplayable/private metadata or a media-ID mismatch. Source failures retain counts, match classifications and safe hostnames, plus SHA-256 digests and byte lengths when a complete mirror comparison is available. They never expose source paths, signed query strings or raw errors. These diagnostics do not relax any publication gate.
 
 The October 26 inventory also joins `published_collectible_videos` by exact `research_run_id` and identical approved `video_url`. That ledger recovered six provider IDs omitted from three review-queue rows. Its provenance is retained in the inventory; this does not itself update production or establish public availability. Each ID is still checked against Buffer's exact destination and campaign/disclosure.

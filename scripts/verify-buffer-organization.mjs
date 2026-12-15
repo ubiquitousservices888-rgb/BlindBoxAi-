@@ -2,7 +2,8 @@ import { pathToFileURL } from "node:url";
 
 // This read proves organization access only, never permission to create posts.
 export async function verifyOrganization({ token, organizationId, fetchImpl = fetch }) {
-  if (!token?.trim() || !/^[a-f0-9]{24}$/.test(organizationId || "")) return "CONFIGURATION_INVALID";
+  if (typeof token !== "string" || !token.trim()) return "BUFFER_API_TOKEN_MISSING";
+  if (typeof organizationId !== "string" || !/^[a-f0-9]{24}$/.test(organizationId)) return "BUFFER_ORGANIZATION_ID_INVALID";
   try {
     const response = await fetchImpl("https://api.buffer.com", {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(12000),
@@ -14,7 +15,7 @@ export async function verifyOrganization({ token, organizationId, fetchImpl = fe
     if (response.status === 429) return "RATE_LIMITED";
     if (response.status !== 200 || response.redirected) return "HTTP_FAILURE";
     const body = await response.json();
-    if (body.errors !== undefined && (!Array.isArray(body.errors) || body.errors.length)) return "GRAPHQL_FAILURE";
+    if (body.errors != null && (!Array.isArray(body.errors) || body.errors.length)) return "GRAPHQL_FAILURE";
     const orgs = body.data?.account?.organizations;
     if (!Array.isArray(orgs) || orgs.filter(org => org?.id === organizationId).length !== 1) return "ORGANIZATION_UNVERIFIED";
     return "ACCESS_VERIFIED";
