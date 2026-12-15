@@ -1,3 +1,4 @@
+import { resolveReadonlyEbayOutboundTarget } from "../lib/ebay-outbound-readonly.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { inspectProductHandoff, inspectCatalog } from "./epn-product-handoff-audit.mjs";
@@ -55,10 +56,19 @@ test("bad figure destinations fail closed and catalog audit covers active plus s
     assert.equal(tagged.verified,2);
     assert.equal(tagged.reviewRequired,2);
     assert.equal(tagged.failed,0,JSON.stringify(tagged.results));
-    const dropped=inspectProductHandoff({series:fixture,figure:fixture.figures[0],attribution:{campaignId:"qa-fixture",source:"youtube"},resolver:()=>({
-      status:302,target:"https://www.ebay.com/sch/i.html?_nkw=POP+MART+Collection+Figure+Alpha&campid=5339000000&customid=wrong",customId:"wrong"
-    })});
-    assert.equal(dropped.ok,false);
+    const inspect = (override) => inspectProductHandoff({
+      series: fixture, figure: fixture.figures[0],
+      attribution: { campaignId: "qa-fixture", source: "youtube" },
+      resolver: request => {
+        const result = resolveReadonlyEbayOutboundTarget(request);
+        assert.equal(new URL(result.target).searchParams.get("customid"), result.customId);
+        return { ...result, ...override };
+      },
+    }).ok;
+    assert.equal(inspect({}), true);
+    for (const field of ["customId", "campaignId", "outboundSource"]) {
+      assert.equal(inspect({ [field]: "wrong" }), false, field);
+    }
   } finally {if(old===undefined)delete process.env.NEXT_PUBLIC_EPN_CAMPID;else process.env.NEXT_PUBLIC_EPN_CAMPID=old;}
 });
 
