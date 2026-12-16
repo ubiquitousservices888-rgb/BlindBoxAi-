@@ -68,3 +68,20 @@ test('plain drafts cannot be submitted and rejected or elevated receipts cannot 
     }
   }
 });
+
+test('readback requires viewPost and permits only link and note actions alongside it', async () => {
+  for (const service of ['youtube', 'tiktok']) {
+    for (const [allowedActions, expected] of [
+      [['viewPost', 'copyPostLink', 'addPostNote'], true],
+      [['viewPost', 'copyPostLink'], true],
+      [['viewPost', 'addPostNote'], true],
+      [['copyPostLink', 'addPostNote'], false],
+      [[], false],
+      [undefined, false],
+    ]) {
+      const f = fixture(service);
+      f.post.allowedActions = allowedActions;
+      assert.equal(await f.verify(), expected);
+    }
+  }
+});

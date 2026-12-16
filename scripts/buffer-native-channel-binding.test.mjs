@@ -60,7 +60,7 @@ test('rejects duplicates, wrong platform or identity, locked/disconnected and mi
 
 test('producer requires exactly the two read actions on both pinned channels', async () => {
   for (const id of [yt, tt]) {
-    for (const allowedActions of [undefined, [], ['viewChannel'], ...['scheduleUpdates', 'approvePosts',
+    for (const allowedActions of [undefined, [], ['viewChannel'], ['readUpdates'], ['readUpdates', 'scheduleUpdates'], ...['scheduleUpdates', 'approvePosts',
       'manageChannelSettings', 'viewDms', 'viewInsights', 'viewPublish', 'viewUpdates', 'viewComments', 'viewCapabilities', 'futurePermission'].map(action => ['viewChannel', 'readUpdates', action])]) {
       const records = channels.map(row => row.id === id ? { ...row, allowedActions } : row);
       await assert.rejects(fixture({ records }).verify({ destination: yt, channelId: yt }), /producer/);

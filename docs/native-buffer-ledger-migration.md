@@ -57,7 +57,9 @@ to the owner-authenticated `/api/owner/native-buffer-draft` endpoint. The
 endpoint requires production main. The existing runtime loads signed
 reviewer decisions and clearance, verifies the current queue row and media
 hash, rebuilds the attributed caption and binds the pinned Buffer destination.
-Require signed `saveToDraft: true`, `needsApproval: true` and notification mode.
+Require signed `saveToDraft: true`, `needsApproval: true` with
+`mode: 'addToQueue'` and `schedulingType: 'notification'`. These four fields
+must appear together. No scheduled time or existing draft ID is allowed.
 Only `needs_approval` on create and independent readback counts as pending
 review. A plain draft or rejection must never be resubmitted or published. Review commercial disclosures and audience in Buffer and release
 each destination independently. Use the provider draft ID for reconciliation
