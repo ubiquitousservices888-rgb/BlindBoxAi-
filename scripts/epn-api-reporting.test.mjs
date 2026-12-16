@@ -293,3 +293,20 @@ test("no JSON retry on valid CSV, invalid ledger data, transport, permissions or
     assert.equal(count, 1);
   }
 });
+
+test("workflow configuration diagnostics expose field names without values", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  const script = fileURLToPath(new URL("./epn-tdr-diagnostic.mjs", import.meta.url));
+  const credentials = { EPN_ACCOUNT_SID: "private-sid", EPN_REPORTING_ACCESS_TOKEN: "private-token" };
+  for (const [env, expected] of [
+    [{ EPN_REPORTING_CURRENCY: "USD" }, "EPN_ACCOUNT_SID, EPN_REPORTING_ACCESS_TOKEN"],
+    [{ ...credentials, EPN_REPORTING_CURRENCY: "private-currency" }, "EPN_REPORTING_CURRENCY"],
+    [{ ...credentials, EPN_ACCOUNT_SID: "private sid", EPN_REPORTING_CURRENCY: "USD" }, "credential format"],
+  ]) {
+    const result = spawnSync(process.execPath, [script], { env, encoding: "utf8" });
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, "");
+    assert.equal(result.stderr, "EPN_TDR_CONFIG_CHECK: " + expected + "\nEPN_TDR_AUTH_READ: FAILED; category=CONFIG; no report imported\n");
+  }
+});
