@@ -9,7 +9,7 @@ const videoUrl='https://lazzdoadoqzrzlarerfx.supabase.co/storage/v1/object/publi
 const candidate={run,videoUrl,title:'Guide',vertical:'pokemon_tcg',sizeBytes:4};
 const trackedCta='https://www.blindboxai.com/guides/test?campaign=bb-'+run+'&source=youtube';
 const caption={caption:trackedCta+'\n#ad BlindBoxAI may earn a commission from qualifying purchases.',trackedCta,title:'Guide',campaignId:'bb-'+run,source:'youtube',landing:{qualifies:true}};
-const reviewedInput={channelId:destination,text:caption.caption,saveToDraft:true,needsApproval:false,mode:'addToQueue',schedulingType:'notification',assets:[{video:{url:videoUrl}}],metadata:{youtube:{title:'Guide',categoryId:'27',madeForKids:false,isAiGenerated:false}}};
+const reviewedInput={channelId:destination,text:caption.caption,saveToDraft:true,needsApproval:true,mode:'addToQueue',schedulingType:'notification',assets:[{video:{url:videoUrl}}],metadata:{youtube:{title:'Guide',categoryId:'27',madeForKids:false,isAiGenerated:false}}};
 const decision={version:1,decision:'approved',reviewerId,run,destination,organizationId,mediaSha,service:'youtube',candidate,reviewedInput,reviewedAt:'2026-12-07T00:00:00Z',expiresAt:'2026-12-08T00:00:00Z',rightsRef:'rights/fixture',disclosureRef:'disclosure/fixture',attributionRef:'attribution/fixture',labelRef:'labels/fixture',rightsCleared:true,inVideoDisclosure:true,attributionVerified:true,commercialDisclosureVerified:true,platformLabelsVerified:true,aiGenerated:false};
 const selector={run,destination};
 function envelope(value=decision,key=reviewer.privateKey){const payload=JSON.stringify(value);return {reviewerId,revoked:false,payload,signature:sign(null,Buffer.from(payload),key).toString('base64url')};}

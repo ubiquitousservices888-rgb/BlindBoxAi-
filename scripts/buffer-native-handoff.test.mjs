@@ -6,7 +6,7 @@ const run = 'rv-0123456789abcdef', youtubeId = 'a'.repeat(24), tiktokId = 'b'.re
 const candidate = { run, videoUrl: 'https://lazzdoadoqzrzlarerfx.supabase.co/storage/v1/object/public/blindboxai-review-videos/media/review/test.mp4', vertical: 'pokemon_tcg', sizeBytes: 10 };
 function fixture(service = 'youtube') {
   const destination = service === 'youtube' ? youtubeId : tiktokId;
-  const reviewedInput = { channelId: destination, text: 'Reviewed caption', saveToDraft: true, needsApproval: false, mode: 'addToQueue', schedulingType: 'notification', assets: [{video:{url:candidate.videoUrl}}], metadata: service === 'youtube' ? {youtube:{title:'Reviewed title',categoryId:'27',madeForKids:false,isAiGenerated:true}} : {tiktok:{isAiGenerated:true}} };
+  const reviewedInput = { channelId: destination, text: 'Reviewed caption', saveToDraft: true, needsApproval: true, mode: 'addToQueue', schedulingType: 'notification', assets: [{video:{url:candidate.videoUrl}}], metadata: service === 'youtube' ? {youtube:{title:'Reviewed title',categoryId:'27',madeForKids:false,isAiGenerated:true}} : {tiktok:{isAiGenerated:true}} };
   const record = {run,service,destination,organizationId,mediaSha:'d'.repeat(64),candidate:structuredClone(candidate),reviewedInput};
   const events = [], state = {fence:true,verified:true,closeFence:false,revokeBeforeSend:false,lateBinding:null,closeFenceDuringFinalBinding:false};
   const ledger = {claim:async()=>{},observe:async()=>{},confirm:async()=>{}};
@@ -33,7 +33,7 @@ test('legacy fence and invalid selectors stop before queue or provider access',a
 });
 test('mismatched signed record, malformed draft and unknown approval mode stop before claim',async()=>{
   for(const patch of [{destination:tiktokId},{organizationId:tiktokId},{mediaSha:'bad'},{candidate:{...candidate,sizeBytes:11}}]){const f=fixture();Object.assign(f.record,patch);await assert.rejects(f.handoff(f.selector));assert.equal(f.events.includes('claim-boundary'),false);}
-  for(const patch of [{needsApproval:true},{saveToDraft:false},{mode:'shareNow'},{dueAt:'tomorrow'}]){const f=fixture();Object.assign(f.record.reviewedInput,patch);await assert.rejects(f.handoff(f.selector));assert.equal(f.events.includes('claim-boundary'),false);}
+  for(const patch of [{needsApproval:false},{saveToDraft:false},{mode:'shareNow'},{dueAt:'tomorrow'}]){const f=fixture();Object.assign(f.record.reviewedInput,patch);await assert.rejects(f.handoff(f.selector));assert.equal(f.events.includes('claim-boundary'),false);}
 });
 test('invalid provenance and a fence closing before provider send fail without publishing',async()=>{
   const f=fixture();f.state.verified=false;await assert.rejects(f.handoff(f.selector),/Invalid signature/);assert.equal(f.events.includes('provider'),false);

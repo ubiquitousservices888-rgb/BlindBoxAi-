@@ -4,7 +4,7 @@ import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { createNativeSigningAuthority } from '../lib/buffer-native-authority.mjs';
 import { createNativeContentVerifier } from '../lib/buffer-native-proof.mjs';
 
-function fixture(needsApproval = false) {
+function fixture(needsApproval = true) {
   const issuer = generateKeyPairSync('ed25519');
   const reviewer = generateKeyPairSync('ed25519');
   const other = generateKeyPairSync('ed25519');
@@ -24,7 +24,7 @@ function fixture(needsApproval = false) {
     verifierConfig: { ...shared, publicKey: issuer.publicKey, readEvidence: async () => evidence } };
 }
 
-test('distinct reviewer keys still permit valid manual draft clearance', async () => {
+test('distinct reviewer keys still permit valid approval request clearance', async () => {
   const f = fixture();
   const clearance = await createNativeSigningAuthority(f.issuerConfig)(f.selector);
   assert.equal((await createNativeContentVerifier({ ...f.verifierConfig, readEvidence: async () => clearance })(f.args)).verified, true);
@@ -35,8 +35,8 @@ test('same reviewer key under two IDs is rejected by issuer and verifier', () =>
   assert.throws(() => createNativeSigningAuthority({ ...f.issuerConfig, reviewerKeys }), /denied/);
   assert.throws(() => createNativeContentVerifier({ ...f.verifierConfig, reviewerKeys }), /Unverified/);
 });
-test('unsupported collaborator approval mode cannot issue or verify a clearance', async () => {
-  const f = fixture(true);
+test('plain drafts cannot issue or verify a clearance', async () => {
+  const f = fixture(false);
   await assert.rejects(createNativeSigningAuthority(f.issuerConfig)(f.selector), /denied/);
   await assert.rejects(createNativeContentVerifier(f.verifierConfig)(f.args), /Unverified/);
 });

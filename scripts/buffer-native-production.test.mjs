@@ -13,8 +13,11 @@ import { POST as retiredBlueVerify } from '../app/api/owner/blue-live-verify/rou
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
 const revision = 'a'.repeat(40);
 const now = Date.parse('2026-12-09T12:00:00Z');
+const producer = ['org','youtube','tiktok','test-token'];
 const proof = {
-  version: 1, revision, issuedAt: '2026-12-09T11:00:00Z', expiresAt: '2026-12-09T13:00:00Z',
+  producerSha256: createHash('sha256').update(JSON.stringify(producer)).digest('hex'),
+  bothChannelsRequireApproval: true, ownerOnlyApproval: true, producerCannotScheduleOrPublish: true,
+  version: 2, revision, issuedAt: '2026-12-09T11:00:00Z', expiresAt: '2026-12-09T13:00:00Z',
   legacyDeploymentsDrained: true, legacyCliCredentialsRevoked: true, legacyWorkflowWritesLocked: true,
   legacyEdgeWritesRetired: true, nativeAccountAndOwnerReleaseVerified: true,
 };
@@ -23,12 +26,18 @@ function envelope(overrides) {
   return JSON.stringify({ payload, signature: sign(null, Buffer.from(payload), privateKey).toString('base64url') });
 }
 const fence = overrides => createProductionRetirementFence({
-  revision, envelope: envelope(), publicKey: publicKey.export({type: 'spki', format: 'pem'}),
+  producer, revision, envelope: envelope(), publicKey: publicKey.export({type: 'spki', format: 'pem'}),
   now: () => now, verifyWorkflows: async () => true, verifyDeployment: async () => true, ...overrides,
 });
 
 test('native writer requires signed retirement of each legacy surface and verified native owner release', async () => {
   assert.equal(await fence()(), true);
+  assert.equal(await fence({ envelope: envelope({ version: 1 }) })(), false);
+  for (const index of producer.keys()) {
+    const changed = [...producer];
+    changed[index] += '-changed';
+    assert.equal(await fence({ producer: changed })(), false);
+  }
   for (const control of Object.keys(proof).filter(key => proof[key] === true)) {
     assert.equal(await fence({ envelope: envelope({ [control]: false }) })(), false);
   }
@@ -99,7 +108,7 @@ test('owner route reaches the existing production runtime and confirms one draft
   const caption = buildReviewCaption(row, 'youtube');
   const youtube = { title: caption.title, categoryId: '27', madeForKids: false, isAiGenerated: true };
   const input = {
-    channelId: destination, text: caption.caption, saveToDraft: true, needsApproval: false,
+    channelId: destination, text: caption.caption, saveToDraft: true, needsApproval: true,
     mode: 'addToQueue', schedulingType: 'notification', assets: [{ video: { url: videoUrl } }],
     metadata: { youtube },
   };
@@ -114,7 +123,8 @@ test('owner route reaches the existing production runtime and confirms one draft
     OWNER_CONTROL_CODE: 'disposable-owner', EVIDENCE_UPLOAD_CODE: 'disposable-upload',
     BLINDBOX_NATIVE_DRAFTS_ENABLED: 'true',
     VERCEL_ENV: 'production', VERCEL_GIT_COMMIT_REF: 'main', VERCEL_GIT_COMMIT_SHA: revision,
-    BLINDBOX_NATIVE_RETIREMENT_PROOF: envelope({ issuedAt, expiresAt }),
+    BLINDBOX_NATIVE_RETIREMENT_PROOF: envelope({ issuedAt, expiresAt,
+      producerSha256: digest(JSON.stringify([organizationId, destination, tiktokId, 'fixture-buffer'])) }),
     BLINDBOX_NATIVE_RETIREMENT_PUBLIC_KEY: pem(publicKey), BLINDBOX_NATIVE_ACTIONS_READ_TOKEN: 'fixture-read',
     SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_fixture', BLINDBOX_NATIVE_CLAIM_API_KEY: 'sb_publishable_fixture',
     BLINDBOX_NATIVE_CLAIM_WRITER_TOKEN: 'e30.' + Buffer.from(JSON.stringify({ role: 'blindboxai_native_claim_writer' })).toString('base64url') + '.eA',
@@ -207,20 +217,25 @@ test('owner route reaches the existing production runtime and confirms one draft
     const { query, variables } = JSON.parse(options.body);
     if (query.startsWith('query Organizations')) return Response.json({ data: { account: { organizations: [{ id: organizationId }] } } });
     if (query.startsWith('query Channels')) return Response.json({ data: { channels: [{
-      id: destination, service: 'youtube', serviceId, isLocked: false, isDisconnected: false,
+      id: tiktokId, service: 'tiktok', externalLink: 'https://www.tiktok.com/@fixture',
+      isLocked: false, isDisconnected: false, allowedActions: ['readUpdates','viewChannel'],
+    }, {
+      id: destination, service: 'youtube', serviceId, allowedActions: ['readUpdates','viewChannel'], isLocked: false, isDisconnected: false,
     }] } });
-    const post = { id: 'fixture-draft', channelId: destination, status: 'draft', text: caption.caption };
+    const post = { id: 'fixture-draft', channelId: destination, status: 'needs_approval', text: caption.caption };
     if (query.startsWith('mutation CreateNativeDraft')) {
       assert.deepEqual(variables.input, input);
       assert.equal(ledger.confirmed, false);
       assert.match(variables.input.text, new RegExp('campaign=bb-' + run + '&source=youtube'));
+      assert.equal(variables.input.needsApproval, true);
+      assert.equal(variables.input.saveToDraft, true);
       creates++;
       return Response.json({ data: { createPost: { post } } });
     }
     assert.match(query, /^query ReadNativeDraft/);
     assert.equal(ledger.observed_post_id, post.id);
     return Response.json({ data: { post: {
-      ...post, channelService: 'youtube', dueAt: null, sentAt: null, externalLink: null,
+      ...post, allowedActions: ['viewPost'], channelService: 'youtube', dueAt: null, sentAt: null, externalLink: null,
       sharedNow: false, shareMode: 'addToQueue', schedulingType: 'notification',
       assets: [{ type: 'video', status: 'ready', mimeType: 'video/mp4', source: videoUrl }],
       metadata: { ...youtube, __typename: 'YoutubePostMetadata', category: { categoryId: '27' }, privacy: 'public', type: 'short' },
@@ -232,6 +247,11 @@ test('owner route reaches the existing production runtime and confirms one draft
   assert.equal((await nativeDraft(request(fixtureEnv.EVIDENCE_UPLOAD_CODE))).status, 401);
   assert.equal((await nativeDraft(request(fixtureEnv.OWNER_CONTROL_CODE, { run, service: 'youtube', approved: true }))).status, 400);
   assert.equal(requests, 0);
+  decision.decision = 'denied';
+  assert.equal((await nativeDraft(request(fixtureEnv.OWNER_CONTROL_CODE))).status, 503);
+  assert.equal(creates, 0);
+  assert.equal(ledger, undefined);
+  decision.decision = 'approved';
   const response = await nativeDraft(request(fixtureEnv.OWNER_CONTROL_CODE));
   assert.equal(response.status, 201, await response.clone().text());
   assert.deepEqual(await response.json(), { state: 'AWAITING_OWNER', id: 'fixture-draft', published: false });
