@@ -58,10 +58,10 @@ test('rejects duplicates, wrong platform or identity, locked/disconnected and mi
   }
 });
 
-test('producer loses access if either pinned channel gains scheduling or approval rights', async () => {
+test('producer requires exactly the two read actions on both pinned channels', async () => {
   for (const id of [yt, tt]) {
     for (const allowedActions of [undefined, [], ['viewChannel'], ...['scheduleUpdates', 'approvePosts',
-      'manageChannelSettings', 'futurePermission'].map(action => ['viewChannel', 'readUpdates', action])]) {
+      'manageChannelSettings', 'viewDms', 'viewInsights', 'viewPublish', 'viewUpdates', 'viewComments', 'viewCapabilities', 'futurePermission'].map(action => ['viewChannel', 'readUpdates', action])]) {
       const records = channels.map(row => row.id === id ? { ...row, allowedActions } : row);
       await assert.rejects(fixture({ records }).verify({ destination: yt, channelId: yt }), /producer/);
     }

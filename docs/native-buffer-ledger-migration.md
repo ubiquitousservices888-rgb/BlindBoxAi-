@@ -57,8 +57,9 @@ to the owner-authenticated `/api/owner/native-buffer-draft` endpoint. The
 endpoint requires production main. The existing runtime loads signed
 reviewer decisions and clearance, verifies the current queue row and media
 hash, rebuilds the attributed caption and binds the pinned Buffer destination.
-A verified receipt means a manual notification draft is awaiting owner
-review. Review commercial disclosures and audience in Buffer and release
+Require signed `saveToDraft: true`, `needsApproval: true` and notification mode.
+Only `needs_approval` on create and independent readback counts as pending
+review. A plain draft or rejection must never be resubmitted or published. Review commercial disclosures and audience in Buffer and release
 each destination independently. Use the provider draft ID for reconciliation
 after an ambiguous send. Preserve all claims and historical records.
 
@@ -79,11 +80,34 @@ Activation requires a separate Ed25519 operations signing authority.
 Configure its PEM public key as `BLINDBOX_NATIVE_RETIREMENT_PUBLIC_KEY`.
 `BLINDBOX_NATIVE_RETIREMENT_PROOF` is a JSON envelope with a JSON string
 `payload` and a base64url Ed25519 `signature` over its UTF-8 bytes. The
-payload has `version: 1`, the exact production Git `revision`,
+payload has `version: 2`, the exact production Git `revision`,
 `issuedAt` and `expiresAt` timestamps spanning at most 24 hours, and true
 evidence fields `legacyDeploymentsDrained`, `legacyCliCredentialsRevoked`,
 `legacyWorkflowWritesLocked`, `legacyEdgeWritesRetired` and
-`nativeAccountAndOwnerReleaseVerified`. Renew after repeating the operational
+`nativeAccountAndOwnerReleaseVerified`. Version 1 cannot enable delivery.
+
+Before signing, independently verify both pinned channels require approval,
+only the owner can approve, and the producer cannot schedule or publish.
+Bind these checks in the same signed payload as `bothChannelsRequireApproval`,
+`ownerOnlyApproval` and `producerCannotScheduleOrPublish`, each strictly true.
+Use the restricted producer credential to check both channels expose exactly
+`viewChannel` and `readUpdates`. If either policy is uncertain, stop.
+Compute `producerSha256` privately as lowercase SHA-256 hex over the UTF-8
+bytes of JavaScript `JSON.stringify` of the following array of exact values,
+in order, with no trimming or trailing newline. All names have prefix
+`BLINDBOX_NATIVE_`.
+
+1. `BUFFER_ORGANIZATION_ID`
+2. `YOUTUBE_ID`
+3. `TIKTOK_ID`
+4. `YOUTUBE_CHANNEL`
+5. `TIKTOK_PROFILE`
+6. `BUFFER_TOKEN`
+
+Include only the digest in the payload. Never log the array. Sign the
+completed payload in the isolated operations signer. Repeat verification
+and issue fresh proof on any credential or pin change.
+Renew after repeating the operational
 checks. The runtime also verifies disabled and quiescent legacy workflow
 state via `BLINDBOX_NATIVE_ACTIONS_READ_TOKEN`, including the old Blue diagnostic
 and the autonomous video and affiliate workflows. The fence compares production health to the

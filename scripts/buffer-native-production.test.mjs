@@ -13,7 +13,7 @@ import { POST as retiredBlueVerify } from '../app/api/owner/blue-live-verify/rou
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
 const revision = 'a'.repeat(40);
 const now = Date.parse('2026-12-09T12:00:00Z');
-const producer = ['org','youtube','tiktok','test-token'];
+const producer = ['org','youtube','tiktok','youtube-channel','tiktok-profile','test-token'];
 const proof = {
   producerSha256: createHash('sha256').update(JSON.stringify(producer)).digest('hex'),
   bothChannelsRequireApproval: true, ownerOnlyApproval: true, producerCannotScheduleOrPublish: true,
@@ -124,7 +124,7 @@ test('owner route reaches the existing production runtime and confirms one draft
     BLINDBOX_NATIVE_DRAFTS_ENABLED: 'true',
     VERCEL_ENV: 'production', VERCEL_GIT_COMMIT_REF: 'main', VERCEL_GIT_COMMIT_SHA: revision,
     BLINDBOX_NATIVE_RETIREMENT_PROOF: envelope({ issuedAt, expiresAt,
-      producerSha256: digest(JSON.stringify([organizationId, destination, tiktokId, 'fixture-buffer'])) }),
+      producerSha256: digest(JSON.stringify([organizationId, destination, tiktokId, serviceId, 'https://www.tiktok.com/@fixture', 'fixture-buffer'])) }),
     BLINDBOX_NATIVE_RETIREMENT_PUBLIC_KEY: pem(publicKey), BLINDBOX_NATIVE_ACTIONS_READ_TOKEN: 'fixture-read',
     SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_fixture', BLINDBOX_NATIVE_CLAIM_API_KEY: 'sb_publishable_fixture',
     BLINDBOX_NATIVE_CLAIM_WRITER_TOKEN: 'e30.' + Buffer.from(JSON.stringify({ role: 'blindboxai_native_claim_writer' })).toString('base64url') + '.eA',

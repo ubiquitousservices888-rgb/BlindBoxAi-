@@ -53,14 +53,15 @@ test('readback rejects scheduled, sent, transformed or incomplete media and chan
 test('plain drafts cannot be submitted and rejected or elevated receipts cannot confirm review', async () => {
   for (const service of ['youtube', 'tiktok']) {
     const f = fixture(service);
-    await assert.rejects(f.transport.send({ ...f.input, needsApproval: false }));
+    await assert.rejects(f.transport.send({ ...f.input, needsApproval: false }), /Unsafe native draft transport payload/);
     assert.equal(f.calls.length, 0);
     for (const status of ['draft', 'scheduled', 'sent', 'rejected']) {
       const g = fixture(service);
       g.post.status = status;
       assert.equal(await g.verify(), false);
     }
-    for (const action of ['approvePost', 'addPostToQueue', 'updatePostSchedule', 'publishPostNow', 'publishPostNext', 'unknown']) {
+    for (const action of ['approvePost', 'addPostToQueue', 'updatePostSchedule', 'publishPostNow', 'publishPostNext',
+      'revertPostApprovalRequest', 'deletePost', 'updatePost', 'updatePostTags', 'unknown']) {
       const g = fixture(service);
       g.post.allowedActions.push(action);
       assert.equal(await g.verify(), false);

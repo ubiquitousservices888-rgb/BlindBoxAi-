@@ -42,3 +42,8 @@ test('issuer accepts exact TikTok metadata and rejects unreviewed extra keys', a
   assert.equal(JSON.parse((await issue(tt)).payload).service, 'tiktok');
   await assert.rejects(issue({ ...tt, reviewedInput: { ...input, metadata: { tiktok: { isAiGenerated: false, privacy: 'private' } } } }), /denied/);
 });
+
+test('issuer refuses even a signed plain draft without a required approval request', async () => {
+  const readDecision = async () => envelope({ ...decision, reviewedInput: { ...reviewedInput, needsApproval: false } });
+  await assert.rejects(createNativeSigningAuthority(config({ readDecision }))(selector), /denied/);
+});
