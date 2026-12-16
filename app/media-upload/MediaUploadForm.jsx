@@ -1,7 +1,7 @@
 "use client";
 
 import CutPreview from "./CutPreview";
-import { cutIdentity, checkReceipt, digest, verifyHostedEdit } from "../../lib/mobile-cut.mjs";
+import { containsLink, cutIdentity, checkReceipt, digest, verifyHostedEdit } from "../../lib/mobile-cut.mjs";
 import { REVIEW_OBJECT_PREFIX } from "../../lib/hair-salon-asset.mjs";
 import { useState } from "react";
 import { resolvePublicVideoTitle } from "../../lib/public-video-title.mjs";
@@ -165,7 +165,7 @@ export default function MediaUploadForm({disclosure}) {
     setStatus("editing");
     try {
       if (!file || !file.size || file.size>MAX_VIDEO_SIZE || !/\.mp4$/i.test(file.name)) throw Error("Select an MP4 under 100 MB.");
-      if (!title.trim() || title!==resolvePublicVideoTitle(title,{maxLength:100}) || /https?:|www\./i.test(title))
+      if (!title.trim() || title!==resolvePublicVideoTitle(title,{maxLength:100}) || containsLink(title))
         throw Error("Enter a descriptive product title without links.");
       const { edit }=await import("./edit");
       const rendered=await edit(file,title,transcript,silent,disclosure,setProgress);
@@ -198,6 +198,8 @@ export default function MediaUploadForm({disclosure}) {
   const [stagingPayload, setStagingPayload] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  const locked=busy || Boolean(stagingPayload);
 
   async function retryStage() {
     if (!stagingPayload || !accessCode) return;
@@ -254,7 +256,16 @@ export default function MediaUploadForm({disclosure}) {
       }
 
       setStatus("uploading");
-      await uploadToSignedUrl({ signedUrl: ticket.signedUrl, file: upload, onProgress: setProgress });
+      try {
+        await uploadToSignedUrl({ signedUrl: ticket.signedUrl, file: upload, onProgress: setProgress });
+      } catch (failure) {
+        if (!editing) throw failure;
+        // A lost response or conflict can mean the object already exists.
+        // Proceed only to the same full readback required after a successful PUT.
+        const probe=await fetch(cut.identity.url,{method:"HEAD",redirect:"error",cache:"no-store",
+          credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(15000)}).catch(()=>null);
+        if (probe?.status===404) throw failure;
+      }
 
       if (!/^https:\/\//i.test(ticket.publicUrl)) throw new Error("Storage did not return a public HTTPS media URL.");
       const blob = { url: ticket.publicUrl, pathname: ticket.path };
@@ -294,7 +305,7 @@ export default function MediaUploadForm({disclosure}) {
   return (
     <form onSubmit={submit} style={{ display: "grid", gridTemplateColumns:"minmax(0,1fr)", gap: 16 }}>
       <label>Video preparation
-        <select disabled={busy} value={editing?"edit":"finished"} onChange={e=>{invalidate();setEditing(e.target.value==="edit");}}>
+        <select disabled={locked} value={editing?"edit":"finished"} onChange={e=>{invalidate();setEditing(e.target.value==="edit");}}>
           <option value="edit">Edit raw footage locally</option>
           <option value="finished">Use an already finished MP4</option>
         </select>
@@ -306,7 +317,7 @@ export default function MediaUploadForm({disclosure}) {
 
       <label style={{ display: "grid", gap: 6 }}>
         <strong>Research title</strong>
-        <input type="text" value={title} onChange={(event) => {invalidate();setTitle(event.target.value);}} maxLength={100} disabled={busy} placeholder="What Would You Pay? — Tanner Houck Rookie Auto Relic" style={{ padding: 12, fontSize: 16 }} />
+        <input type="text" value={title} onChange={(event) => {invalidate();setTitle(event.target.value);}} maxLength={100} disabled={locked} placeholder="What Would You Pay? — Tanner Houck Rookie Auto Relic" style={{ padding: 12, fontSize: 16 }} />
       </label>
 
       <label style={{ display: "grid", gap: 6 }}>
@@ -326,30 +337,30 @@ export default function MediaUploadForm({disclosure}) {
             setProgress(0);
           }}
           required
-          disabled={busy}
+          disabled={locked}
           style={{ padding: 12 }}
         />
       </label>
 
       {editing && <>
-        <label><input type="checkbox" checked={silent} disabled={busy} onChange={e=>{invalidate();setSilent(e.target.checked);}}/> Make a silent, title-led cut and remove all original audio</label>
+        <label><input type="checkbox" checked={silent} disabled={locked} onChange={e=>{invalidate();setSilent(e.target.checked);}}/> Make a silent, title-led cut and remove all original audio</label>
         {!silent && <>
-          <button type="button" onClick={draft} disabled={busy||!file||!!transcript}>
+          <button type="button" onClick={draft} disabled={locked||!file||!!transcript}>
             {status==="transcribing"?"Transcribing on device…":"Draft English captions"}
           </button>
           <small>Downloads free Whisper model and runtime files (about 65 MB). Audio stays on this device. Correct any errors before rendering.</small>
         </>}
         {!silent && <label>Speech captions (SRT)
-          <textarea style={{width:"100%",fontSize:16}} rows={6} maxLength={24000} disabled={busy} value={transcript}
+          <textarea style={{width:"100%",fontSize:16}} rows={6} maxLength={24000} disabled={locked} value={transcript}
             placeholder={"1\n00:00:00,000 --> 00:00:03,000\nExact spoken words"}
             onChange={e=>{invalidate();setTranscript(e.target.value);}}/>
         </label>}
         <small>Keep the tab visible. Spoken edits retain the original voice and cut long gaps between cues. Verify timing, subject, disclosure and rights before staging.</small>
-        {!cut && <button type="button" onClick={prepare} disabled={busy||!file} style={{padding:14}}>
+        {!cut && <button type="button" onClick={prepare} disabled={locked||!file} style={{padding:14}}>
           {status==="editing"?"Editing "+progress+"%":"Create edited preview"}
         </button>}
         {cut && <CutPreview cut={cut} plan={plan} onLookup={lookup} busy={busy}/>}
-        {plan && !stageResult && !stagingPayload && <label><input type="checkbox" disabled={busy} checked={checked} onChange={e=>setChecked(e.target.checked)}/> I checked the edit and captions and want to store the edited MP4 for review only.</label>}
+        {plan && !stageResult && !stagingPayload && <label><input type="checkbox" disabled={locked} checked={checked} onChange={e=>setChecked(e.target.checked)}/> I checked the edit and captions and want to store the edited MP4 for review only.</label>}
       </>}
       {!stageResult && !stagingPayload && (!editing || (plan && !cut.codec.includes("opus"))) ? <button type="submit" disabled={busy || (editing && !checked)} style={{ padding: 14, fontSize: 16, fontWeight: 700 }}>{buttonLabel}</button> : null}
 
@@ -358,7 +369,7 @@ export default function MediaUploadForm({disclosure}) {
 
       {result?.url ? (
         <div style={{ padding: 16, border: "1px solid currentColor", borderRadius: 12 }}>
-          <strong>Public MP4 ready</strong>
+          <strong>{editing && !stageResult ? "Verifying storage and queue" : "Public MP4 ready"}</strong>
           <p style={{ overflowWrap: "anywhere" }}><a href={result.url} target="_blank" rel="noreferrer">{result.url}</a></p>
           {stageResult ? (
             <>
@@ -369,7 +380,7 @@ export default function MediaUploadForm({disclosure}) {
             </>
           ) : stagingPayload ? (
             <>
-              <p>Verification or staging is incomplete. Retry the checks without uploading again.</p>
+              <p>Verification or staging is incomplete. Retry the checks without uploading again. If the mismatch persists, reconcile the URL in the owner dashboard.</p>
               <button type="button" disabled={busy || !accessCode} onClick={retryStage} style={{ padding: 12, fontWeight: 700 }}>Retry research staging only</button>
             </>
           ) : null}

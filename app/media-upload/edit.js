@@ -132,7 +132,7 @@ export async function edit(file, title, transcript, silent, disclosure, onProgre
         if (error || document.hidden || performance.now() > deadline || video.error)
           throw Error("Playback interrupted. Keep this page visible and retry.");
         paint();
-        onProgress(Math.floor((100 * video.currentTime) / duration));
+        onProgress(Math.floor((100 * (elapsed+video.currentTime-cut.start)) / total));
         await new Promise((resolve) => setTimeout(resolve, 32));
       }
       video.pause();
@@ -144,6 +144,7 @@ export async function edit(file, title, transcript, silent, disclosure, onProgre
     if (error) throw error;
     const out = new File(chunks, "edited.mp4", { type: "video/mp4" });
     if (!out.size || out.size > 100 * 1024 * 1024) throw Error("Edit empty or over 100 MB. Try a shorter clip.");
+    onProgress(100);
     return { file: out, seconds: total, codec: mimeType };
   } finally {
     if (recorder && recorder.state !== "inactive") recorder.stop();

@@ -1,4 +1,4 @@
-// Disposable codec test. Run next dev on localhost:3051, then
+// Requires FFmpeg with libx264. Run next dev on localhost:3051, then
 // CHROMIUM_PATH=/usr/bin/chromium node --test qa/mobile-edit.mjs
 // Uses a synthetic clip. No provider, cloud storage or queue requests leave the browser.
 import { test } from "node:test";
@@ -44,7 +44,7 @@ test("phone edit rejects changed stored bytes, retries once and stages only the 
         }).formData();
         stored = Buffer.from(await data.get("").arrayBuffer());
         assert.notDeepEqual(stored, clip);
-        return route.fulfill({ headers: cors, body: "" });
+        return route.abort("connectionreset"); // Stored, but PUT response lost.
       }
       if (url.href === publicUrl && stored) {
         const bytes = Buffer.from(stored);
@@ -102,6 +102,8 @@ test("phone edit rejects changed stored bytes, retries once and stages only the 
   await page.getByText("Upload & stage for research", { exact: true }).click();
   await page.getByText(/Stored video differs/).waitFor();
   assert.deepEqual(calls, ["ticket", "upload"]);
+  assert.equal(await page.locator('input[type=file]').first().isDisabled(),true);
+  assert.equal(await page.locator('form select').first().isDisabled(),true);
   corrupt = false;
   await page.getByText("Retry research staging only").click();
   await page.getByText("Ready for owner review.", { exact: true }).waitFor();

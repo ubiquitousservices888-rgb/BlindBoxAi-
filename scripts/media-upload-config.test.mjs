@@ -75,7 +75,7 @@ test("edited bytes bind campaign, attribution and an unapproved review receipt",
 });
 
 import { verifyHostedEdit, digest } from "../lib/mobile-cut.mjs";
-test("stored edited bytes must match before staging, even on retry",async()=>{
+test("stored edited bytes must match before staging",async()=>{
   const bytes=new TextEncoder().encode("clip");
   const hash=await digest(bytes);
   const reply=value=>new Response(value,{headers:{"Content-Type":"video/mp4","Content-Length":"4"}});
@@ -83,4 +83,63 @@ test("stored edited bytes must match before staging, even on retry",async()=>{
   for (const value of ["Clip","cl","extra"])
     await assert.rejects(verifyHostedEdit(reply(value),hash,4));
   await assert.rejects(verifyHostedEdit(new Response(bytes),hash,4));
+});
+
+import { containsLink, disclosureLines } from "../lib/mobile-cut.mjs";
+import { HAIR_SALON_TITLE,HAIR_SALON_SHA256 } from "../lib/hair-salon-asset.mjs";
+import { POST as previewRoute } from "../app/api/media/edit-preview/route.js";
+
+test("captions reject bare domains, regressing timestamps and unreadable disclosures",()=>{
+  for(const link of ["amazon.com/dp/123","foo.example.org","visit TEST.co.uk!"]) {
+    assert.ok(containsLink(link));
+    assert.throws(()=>subtitles("00:00:00,000 --> 00:00:03,000\n"+link,4));
+    assert.throws(()=>preview({title:link,transcript:"",hash:"b".repeat(64)}));
+  }
+  assert.equal(containsLink("Price $18.99. Compare."),false);
+  for (const timestamp of [[0,2],[1.1,1.2],[2,2]])
+    assert.throws(()=>captionDraft([{text:"first",timestamp:[1,1.5]},{text:"second",timestamp}],4));
+  assert.throws(()=>disclosureLines("missing"));
+  assert.throws(()=>disclosureLines("x".repeat(50)));
+  assert.equal(subtitles(captionDraft([{text:"Hello",timestamp:[0,4]}],3.5),3.5)[0].end,3.5);
+});
+
+test("canonical series alias preserves the exact asset rule and rejects unrelated figure families",()=>{
+  const props={title:HAIR_SALON_TITLE,transcript:"",hash:HAIR_SALON_SHA256};
+  assert.equal(preview(props,"5339000000").reason,null);
+  assert.ok(preview({...props,hash:"a".repeat(64)},"5339000000").reason);
+  for(const other of ["Smiski","Sonny Angel","Hirono"])
+    assert.ok(subject(HAIR_SALON_TITLE,other).hold);
+});
+
+test("preview authenticates both code types, rejects bad metadata and exposes only jointly verified accounts",async t=>{
+  const org="a".repeat(24),yt="b".repeat(24),tt="c".repeat(24);
+  const serviceId="UC"+"X".repeat(22),externalLink="https://tiktok.com/@fixture";
+  const env={OWNER_CONTROL_CODE:"owner-fixture",EVIDENCE_UPLOAD_CODE:"upload-fixture",
+    BLINDBOX_NATIVE_BUFFER_ORGANIZATION_ID:org,BLINDBOX_NATIVE_YOUTUBE_ID:yt,
+    BLINDBOX_NATIVE_TIKTOK_ID:tt,BLINDBOX_NATIVE_YOUTUBE_CHANNEL:serviceId,
+    BLINDBOX_NATIVE_TIKTOK_PROFILE:externalLink,BLINDBOX_NATIVE_BUFFER_TOKEN:"disposable"};
+  for (const [key,value] of Object.entries(env)) {
+    const was=process.env[key];
+    t.after(()=>{if(was===undefined)delete process.env[key];else process.env[key]=was;});
+    process.env[key]=value;
+  }
+  const flags={isLocked:false,isDisconnected:false,allowedActions:["viewChannel","readUpdates"]};
+  const channels=[{id:yt,service:"youtube",serviceId,...flags},{id:tt,service:"tiktok",externalLink,...flags}];
+  const calls=t.mock.method(globalThis,"fetch",async(_url,options)=>{
+    const {query}=JSON.parse(options.body);
+    if(!query.startsWith("query ")) throw Error("Unexpected mutation");
+    return Response.json({data:{account:{organizations:[{id:org}]},channels}});
+  });
+  const request=(code,title="Labubu Hair Salon")=>previewRoute(new Request("http://localhost/api/media/edit-preview",{
+    method:"POST",headers:{Authorization:"Bearer "+code},body:JSON.stringify({hash:"e".repeat(64),title,transcript:""})}));
+  assert.equal((await request("wrong")).status,401);
+  assert.equal((await request("owner-fixture","amazon.com")).status,400);
+  assert.equal(calls.mock.callCount(),0);
+  for (const code of ["owner-fixture","upload-fixture"]) {
+    const response=await request(code);
+    assert.match(response.headers.get("Cache-Control"),/no-store/);
+    assert.deepEqual((await response.json()).accounts,{youtube:serviceId,tiktok:externalLink});
+  }
+  channels[1].isDisconnected=true;
+  assert.equal((await (await request("owner-fixture")).json()).accounts,null);
 });

@@ -1,3 +1,4 @@
+import { disclosureLines } from "../../lib/mobile-cut.mjs";
 import { DISCLOSURE } from "../../lib/video-pipeline.mjs";
 import MediaUploadForm from "./MediaUploadForm";
 
@@ -20,7 +21,7 @@ export default function MediaUploadPage() {
       <div style={{ margin: "24px 0", padding: 16, border: "1px solid currentColor", borderRadius: 12, lineHeight: 1.6 }}>
         <strong>Safety rule:</strong> upload does not publish by itself. The exact MP4 still has to pass the owner review gate before Buffer receives it.
       </div>
-      <MediaUploadForm disclosure={DISCLOSURE.split(/ (?=from qualifying)/)} />
+      <MediaUploadForm disclosure={disclosureLines(DISCLOSURE)} />
     </main>
   );
 }
