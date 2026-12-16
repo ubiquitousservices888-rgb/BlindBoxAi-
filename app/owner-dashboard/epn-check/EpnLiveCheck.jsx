@@ -87,6 +87,7 @@ export default function EpnLiveCheck() {
       {error ? <p role="alert" style={{ color: "#b91c1c", fontWeight: 700, overflowWrap: "anywhere" }}>{error}</p> : null}
       {report ? <div role="status" style={{ marginTop: 16, overflowWrap: "anywhere" }}>
         <p><strong>Authenticated eBay transaction-detail report received.</strong></p>
+        {["CSV", "JSON"].includes(report.reportFormat) && <p>Verified report format: {report.reportFormat}</p>}
         <p>Report period: {report.startDate} through {report.endDate}</p>
         <p>Matched clicks: {blocked ? "Withheld" : report.matchedClicks ?? "Unavailable"}</p>
         <p>Distinct orders with approved commissions: {blocked ? "Withheld" : report.confirmedCommissionOrders ?? "Unavailable"}</p>
