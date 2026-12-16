@@ -1,5 +1,6 @@
 "use client";
 
+import { epnFailureAdvice } from "../../../lib/epn-report-failure.mjs";
 import { useState } from "react";
 
 // Independent of Supabase telemetry and the owner earnings dashboard.
@@ -19,7 +20,7 @@ export default function EpnLiveCheck() {
     setReport(null);
     setError("");
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 20000);
+    const timeout = setTimeout(() => controller.abort(), 30000);
     try {
       const response = await fetch("/api/owner/epn-tdr", {
         method: "GET",
@@ -37,7 +38,8 @@ export default function EpnLiveCheck() {
         return;
       }
       if (response.status === 502) {
-        setError("Owner access passed, but the live eBay report could not be verified. Check the eBay Account SID and Reporting Auth Token privately.");
+        const failure = await response.json().catch(() => null);
+        setError("Owner access passed, but the live eBay report could not be verified. " + epnFailureAdvice(failure?.code));
         return;
       }
       if (!response.ok) {

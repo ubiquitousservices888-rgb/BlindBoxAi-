@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { epnTdrDateRange, epnTdrUrl, fetchEpnTdrCsv, inspectEpnTdr } from "../lib/epn-tdr-api.mjs";
+import { epnTdrDateRange, epnTdrUrl, fetchEpnTdrCsv, inspectEpnTdr, epnFailureCode } from "../lib/epn-tdr-api.mjs";
 import { parseEpnReportCsv } from "../lib/epn-reporting.mjs";
 
 const csv = [
@@ -167,4 +167,54 @@ test("distinct order evidence stays separate from clicks, transactions and commi
   for (const line of ["0,tx1,approved,0,other","1,tx2,approved,1,", "1,tx1,approved,1,other", "1,tx2,pending,1,other", "1,tx2,reversed,1,other"]) {
     assert.equal((await report([a,line])).confirmedCommissionOrders,null);
   }
+});
+
+test("owner diagnostic separates provider failures and never echoes private error text", async () => {
+  const { epnFailureAdvice } = await import("../lib/epn-report-failure.mjs");
+  for (const [status, expected] of [[401,"AUTH"], [403,"FORBIDDEN"], [429,"LIMITED"],
+    [400,"REQUEST"], [500,"PROVIDER"], [302,"TRANSPORT"], [200,"FORMAT"]]) {
+    await assert.rejects(inspectEpnTdr({ ...input, fetchImpl: async () =>
+      new Response("<html>private-provider-data</html>", { status, headers: { "content-type":"text/html" } }) }),
+    error => {
+      assert.equal(epnFailureCode(error), expected);
+      const advice = epnFailureAdvice(expected);
+      assert.notEqual(advice, epnFailureAdvice("UNKNOWN"));
+      assert.equal(advice.includes("Reporting Auth Token"), status === 401);
+      assert.doesNotMatch(error.message + JSON.stringify(error) + advice, /private-provider-data|fake-secret/);
+      return true;
+    });
+  }
+  const spoof = Object.assign(new Error("EPN reporting API private-provider-data"), { category:"AUTH" });
+  assert.equal(epnFailureCode(spoof), "UNKNOWN");
+  for (const code of ["private-provider-data", "__proto__", "constructor", ["AUTH"], null]) {
+    assert.equal(epnFailureAdvice(code), epnFailureAdvice("UNKNOWN"));
+  }
+  await assert.rejects(inspectEpnTdr({ ...input, fetchImpl: async () => { throw spoof; } }),
+    error => epnFailureCode(error) === "TRANSPORT" && !error.message.includes("private-provider-data"));
+});
+
+test("malformed CSV and local configuration errors never imply an eBay rejection", async () => {
+  const fetchImpl = async () => new Response("unexpected,private-header", { headers: { "content-type":"text/csv" } });
+  await assert.rejects(inspectEpnTdr({ ...input, fetchImpl }),
+    error => epnFailureCode(error) === "VALIDATION" && !error.message.includes("private-header"));
+  for (const patch of [{ accountSid:"bad@host" }, { authToken:" secret " }, { authToken:"" }]) {
+    await assert.rejects(inspectEpnTdr({ ...input, ...patch, fetchImpl }), error => epnFailureCode(error) === "CONFIG");
+  }
+  await assert.rejects(inspectEpnTdr({ ...input, fetchImpl: async () =>
+    new Response(csv, { headers: { "content-type":"text/csv", "content-length":"99999999" } }) }),
+    error => epnFailureCode(error) === "SIZE");
+});
+
+test("empty or partial successes and invalid UTF-8 are format errors, not transport failures", async () => {
+  const headers = { "content-type":"text/csv" };
+  for (const response of [new Response(null, { status:204 }),
+    new Response(csv, { status:206, headers }),
+    new Response(new Uint8Array([0xff]), { headers }),
+    new Response(new Uint8Array([0xe2, 0x82]), { headers })]) {
+    await assert.rejects(fetchEpnTdrCsv({ ...input, fetchImpl: async () => response }),
+      error => epnFailureCode(error) === "FORMAT");
+  }
+  const interrupted = new ReadableStream({ start(controller) { controller.error(new Error("private")); } });
+  await assert.rejects(fetchEpnTdrCsv({ ...input, fetchImpl: async () => new Response(interrupted, { headers }) }),
+    error => epnFailureCode(error) === "TRANSPORT" && !error.message.includes("private"));
 });
