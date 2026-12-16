@@ -204,3 +204,17 @@ test("malformed CSV and local configuration errors never imply an eBay rejection
     new Response(csv, { headers: { "content-type":"text/csv", "content-length":"99999999" } }) }),
     error => epnFailureCode(error) === "SIZE");
 });
+
+test("empty or partial successes and invalid UTF-8 are format errors, not transport failures", async () => {
+  const headers = { "content-type":"text/csv" };
+  for (const response of [new Response(null, { status:204 }),
+    new Response(csv, { status:206, headers }),
+    new Response(new Uint8Array([0xff]), { headers }),
+    new Response(new Uint8Array([0xe2, 0x82]), { headers })]) {
+    await assert.rejects(fetchEpnTdrCsv({ ...input, fetchImpl: async () => response }),
+      error => epnFailureCode(error) === "FORMAT");
+  }
+  const interrupted = new ReadableStream({ start(controller) { controller.error(new Error("private")); } });
+  await assert.rejects(fetchEpnTdrCsv({ ...input, fetchImpl: async () => new Response(interrupted, { headers }) }),
+    error => epnFailureCode(error) === "TRANSPORT" && !error.message.includes("private"));
+});
