@@ -218,3 +218,78 @@ test("empty or partial successes and invalid UTF-8 are format errors, not transp
   await assert.rejects(fetchEpnTdrCsv({ ...input, fetchImpl: async () => new Response(interrupted, { headers }) }),
     error => epnFailureCode(error) === "TRANSPORT" && !error.message.includes("private"));
 });
+
+const jsonLine = {
+  EpnTransactionId:"private-transaction", CustomId:"bb-rv-0123456789abcdef",
+  Status:"approved", Earnings:"2.75", UpdateDate:"2026-10-12", EventDate:"2026-10-11",
+  ItemName:'private, "test"\nvalue', OrderId:"private-order", Currency:"USD", OrderDiscount:"1.25",
+};
+const page = (Records = [jsonLine]) => ({
+  "@page":"1", "@numpages":"1", "@total":String(Records.length), "@start":"0",
+  "@end":String(Records.length - 1), "@previouspageuri":"", "@nextpageuri":"", Records,
+});
+const asJson = data => new Response(JSON.stringify(data), { headers:{ "content-type":"application/json; charset=utf-8" } });
+async function recoverJson(data) {
+  const calls = [];
+  try {
+    return await inspectEpnTdr({ ...input, now:new Date("2026-10-29T00:00:00Z"), fetchImpl: async (url, init) => {
+      calls.push({url, init});
+      return calls.length === 1 ? new Response(null, {status:204}) : asJson(data);
+    }});
+  } finally {
+    assert.equal(calls.length, 2);
+    const [a,b] = calls;
+    assert.equal(b.url, a.url.replace(".csv?", ".json?"));
+    assert.equal(b.init.method, "GET");
+    assert.equal(b.init.headers.Accept, "application/json");
+    assert.equal(a.init.headers.Authorization, b.init.headers.Authorization);
+    assert.equal(a.init.signal, b.init.signal);
+    assert.equal(b.init.redirect, "error");
+    assert.equal(b.init.cache, "no-store");
+  }
+}
+
+test("unusable CSV recovers the same pinned TDR as JSON without exposing rows or duplicating earnings", async () => {
+  const report = await recoverJson(page([jsonLine,jsonLine]));
+  assert.equal(report.reportFormat, "JSON");
+  assert.equal(report.matchedApprovedTransactions, 1);
+  assert.equal(report.confirmedCommissionOrders, 1);
+  assert.equal(report.matchedApprovedEarningsUSD, 2.75);
+  assert.equal(report.verifiedProviderPayout, false);
+  assert.equal(report.persisted, false);
+  assert.doesNotMatch(JSON.stringify(report), /private-|0123456789abcdef/);
+  const zero = await recoverJson(page([]));
+  assert.equal(zero.rowsParsed, 0);
+  assert.equal(zero.verifiedProviderPayout, false);
+  const conflict = await recoverJson(page([jsonLine, {...jsonLine, Status:"reversed"}]));
+  assert.equal(conflict.reconciliationRequired, true);
+  assert.equal(conflict.matchedApprovedTransactions, 0);
+});
+
+test("partial pages, error envelopes, ambiguous rows and non-USD JSON cannot establish a report", async () => {
+  for (const data of [null, {}, {Records:[]}, {...page([]), "@end":10}, {...page(), "@error":"denied"},
+    {...page(), "@pagesize":"0"}, {...page(), errors:["private-error"]},
+    {...page(), "@nextpageuri":"https://example.test/private"}, {...page(), "@total":2},
+    {...page(), "@numpages":2}, {...page(), "@page":2}, {...page(), "@end":2},
+    page([null]), page([{...jsonLine, EpnTransactionId:""}]), page([{...jsonLine, Currency:"EUR"}]),
+    page([{...jsonLine, CurrencyCode:"GBP"}]), page([{...jsonLine, Earnings:3}]),
+    page([jsonLine, {...jsonLine, OrderId:undefined}]), page([{...jsonLine, Status:undefined}])]) {
+    await assert.rejects(recoverJson(data), error => epnFailureCode(error) === "JSON_SCHEMA" &&
+      !error.message.includes("private"));
+  }
+});
+
+test("no JSON retry on valid CSV, invalid ledger data, transport, permissions or rate limits", async () => {
+  for (const status of [200,401,403,429,500,"invalid","network"]) {
+    let count = 0;
+    const run = inspectEpnTdr({ ...input, fetchImpl:async () => {
+      count++;
+      if (status === "network") throw new Error("private");
+      return new Response(status === "invalid" ? "unexpected" : csv,
+        {status:status === "invalid" ? 200 : status, headers:{"content-type":"text/csv"}});
+    }});
+    if (status === 200) assert.equal((await run).reportFormat, "CSV");
+    else await assert.rejects(run);
+    assert.equal(count, 1);
+  }
+});
