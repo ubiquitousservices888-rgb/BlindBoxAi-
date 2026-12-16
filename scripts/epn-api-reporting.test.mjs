@@ -222,7 +222,7 @@ test("empty or partial successes and invalid UTF-8 are format errors, not transp
 const jsonLine = {
   EpnTransactionId:"private-transaction", CustomId:"bb-rv-0123456789abcdef",
   Status:"approved", Earnings:"2.75", UpdateDate:"2026-10-12", EventDate:"2026-10-11",
-  ItemName:'private, "test"\nvalue', OrderId:"private-order", Currency:"USD",
+  ItemName:'private, "test"\nvalue', OrderId:"private-order", Currency:"USD", OrderDiscount:"1.25",
 };
 const page = (Records = [jsonLine]) => ({
   "@page":"1", "@numpages":"1", "@total":String(Records.length), "@start":"0",
@@ -231,20 +231,22 @@ const page = (Records = [jsonLine]) => ({
 const asJson = data => new Response(JSON.stringify(data), { headers:{ "content-type":"application/json; charset=utf-8" } });
 async function recoverJson(data) {
   const calls = [];
-  const report = await inspectEpnTdr({ ...input, now:new Date("2026-10-29T00:00:00Z"), fetchImpl: async (url, init) => {
-    calls.push({url, init});
-    return calls.length === 1 ? new Response(null, {status:204}) : asJson(data);
-  }});
-  assert.equal(calls.length, 2);
-  const [a,b] = calls;
-  assert.equal(b.url, a.url.replace(".csv?", ".json?"));
-  assert.equal(b.init.method, "GET");
-  assert.equal(b.init.headers.Accept, "application/json");
-  assert.equal(a.init.headers.Authorization, b.init.headers.Authorization);
-  assert.equal(a.init.signal, b.init.signal);
-  assert.equal(b.init.redirect, "error");
-  assert.equal(b.init.cache, "no-store");
-  return report;
+  try {
+    return await inspectEpnTdr({ ...input, now:new Date("2026-10-29T00:00:00Z"), fetchImpl: async (url, init) => {
+      calls.push({url, init});
+      return calls.length === 1 ? new Response(null, {status:204}) : asJson(data);
+    }});
+  } finally {
+    assert.equal(calls.length, 2);
+    const [a,b] = calls;
+    assert.equal(b.url, a.url.replace(".csv?", ".json?"));
+    assert.equal(b.init.method, "GET");
+    assert.equal(b.init.headers.Accept, "application/json");
+    assert.equal(a.init.headers.Authorization, b.init.headers.Authorization);
+    assert.equal(a.init.signal, b.init.signal);
+    assert.equal(b.init.redirect, "error");
+    assert.equal(b.init.cache, "no-store");
+  }
 }
 
 test("unusable CSV recovers the same pinned TDR as JSON without exposing rows or duplicating earnings", async () => {
