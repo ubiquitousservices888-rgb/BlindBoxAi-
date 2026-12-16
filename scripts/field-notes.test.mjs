@@ -77,3 +77,26 @@ test("signed ticket must bind the exact storage origin, bucket and immutable pat
     assert.throws(()=>verifyTicket({path,publicUrl,signedUrl:bad}));
   }
 });
+
+import { frame, score, seconds, renderShipping } from "../lib/field-notes-shipping.mjs";
+
+test("shipping cut keeps the disclosure, price comparison and final fee check in frame", async () => {
+  for (const n of [0,107,108,252,390,460,647]) {
+    const svg=frame(n).toString();
+    assert.match(svg,/1080" height="1920/);
+    assert.match(svg,/#ad BlindBoxAI may earn a commission/);
+    assert.match(svg,/from qualifying purchases/);
+    assert.doesNotMatch(svg,/NaN|Infinity|<image|<script/);
+  }
+  assert.match(frame(252).toString(),/\$18 \+ \$5.*\$23/s);
+  assert.match(frame(647).toString(),/Include taxes and fees/);
+  await assert.rejects(renderShipping("wrong.wav"),/new .mp4/);
+});
+
+test("original instrumental score matches video length and has headroom",()=>{
+  const pcm=score();
+  assert.equal(pcm.length,Math.round(seconds*48000)*4);
+  let peak=0;
+  for (let i=0;i<pcm.length;i+=4) peak=Math.max(peak,Math.abs(pcm.readFloatLE(i)));
+  assert.ok(peak>.1 && peak<1);
+});
