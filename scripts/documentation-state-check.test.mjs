@@ -25,7 +25,7 @@ function fixture(t) {
   ].join("\n"));
   write(root, "README.md", "Governance: see AGENTS.md.\n");
   write(root, "docs/CONTEXT_TRANSFER.md", "Use the state vocabulary defined in AGENTS.md.\n");
-  write(root, "docs/CURRENT_STATE.md", "Canonical publisher: publish-approved-reviews.yml\nSpecialist path: hair-salon-owner-approval.yml\nChannels: youtube,tiktok\nmerged PR #227; X/Twitter is parked; LinkedIn (daily-product pipeline): not an active production target.\nLinkedIn (review-queue add-on only): only after it is verified live on YouTube or TikTok; proven by Buffer's own sent receipt.\nPhone: /media-upload; legacy: /api/media/review-upload.\nOwner eBay OAuth: merged PR #168; lib/owner-ebay-oauth.mjs.\nState vocabulary: see AGENTS.md.\n");
+  write(root, "docs/CURRENT_STATE.md", "The owner reviews and releases each destination in Buffer.\nLegacy inventory: publish-approved-reviews.yml\nSpecialist path: hair-salon-owner-approval.yml\nChannels: youtube,tiktok\nmerged PR #227; X/Twitter is parked; LinkedIn (daily-product pipeline): not an active production target.\nLinkedIn (review-queue add-on only): only after it is verified live on YouTube or TikTok; proven by Buffer's own sent receipt.\nPhone: /media-upload; legacy: /api/media/review-upload.\nOwner eBay OAuth: merged PR #168; lib/owner-ebay-oauth.mjs.\nState vocabulary: see AGENTS.md.\n");
   write(root, ".github/workflows/publish-approved-reviews.yml", [
     "name: Publish approved review videos",
     "on:",
@@ -71,6 +71,17 @@ test("baseline documentation state passes", (t) => {
   const result = run(root);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /DOCUMENTATION_STATE_CHECK: PASS/);
+  assert.match(result.stdout, /native Buffer owner review/i);
+  assert.doesNotMatch(result.stdout, /Canonical review-video publisher: .*publish-approved-reviews/);
+});
+
+test("the legacy inventory alone cannot establish the owner review path", (t) => {
+  const root = fixture(t);
+  const file = path.join(root, "docs/CURRENT_STATE.md");
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("The owner reviews and releases each destination in Buffer.", ""));
+  const result = run(root);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /native Buffer owner review/i);
 });
 
 test("secondary docs cannot redefine the canonical state vocabulary", (t) => {

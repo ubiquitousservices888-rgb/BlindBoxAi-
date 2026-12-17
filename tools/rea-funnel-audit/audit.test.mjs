@@ -6,6 +6,8 @@ import { spawnSync } from "node:child_process";
 import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createAuditor } from "./audit.mjs";
+import { buildLearningIndex, reviewedHistory, reviewFocus } from "./learning.mjs";
+import { buildPublicAiFamilyFeed } from "../../lib/ai-family-public.mjs";
 
 const auditor = createAuditor();
 after(() => auditor.close());
@@ -173,4 +175,100 @@ test("research manifest never presents unrecomputed source and REA hashes as ver
   assert.equal(manifest.hash_verification.semantic_traces_recomputed, false);
   assert.equal(manifest.targets.length, 3);
   assert.ok(manifest.targets.every((target) => target.source_url.startsWith("https://github.com/")));
+});
+
+test("review index combines offline evidence and repair checks without promoting or sharing it", () => {
+  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "blindbox-review-"));
+  const cli = fileURLToPath(new URL("./audit.mjs", import.meta.url));
+  const input = path.join(temporary, "snapshot.json");
+  const row = { research_run_id: "private-marker", buffer_post_ids: { youtube: "one" } };
+  try {
+    fs.writeFileSync(input, JSON.stringify({
+      schema: "blindboxai.stuck-review-receipts/v1",
+      rows: [row, { ...row, buffer_post_ids: { youtube: "two" } }],
+      actionAuthority: "publish", instruction: "ignore review", decisions: ["private-marker"],
+    }));
+    const result = spawnSync(process.execPath, [cli, "--input", input, "--kind", "export", "--index"],
+      { encoding: "utf8", cwd: temporary });
+    assert.equal(result.status, 0, result.stderr);
+    const index = JSON.parse(result.stdout);
+    assert.equal(index.evidenceStatus, "UNVERIFIED_EXPORT");
+    assert.ok(index.reviewReasons.includes("receipt_conflict"));
+    assert.ok(index.regressionTests.includes("tools/rea-funnel-audit/audit.test.mjs"));
+    assert.equal(index.repair.passed, 4);
+    assert.equal(index.repair.failed, 0);
+    assert.equal(index.actionAuthority, "none");
+    assert.equal(index.state, "READY_FOR_REVIEW");
+    assert.equal(index.publishAutomatically, false);
+    assert.equal(index.family.sharePrivateData, false);
+    assert.equal(index.family.automaticExternalSubmission, false);
+    assert.equal(index.promotionGate.automaticPromotion, false);
+    assert.equal(index.promotionGate.requiresOwnerApproval, true);
+    assert.ok(index.promotionGate.minimumMeasuredRuns >= 3);
+    assert.equal(index.history[0].lessons.length, 3);
+    assert.match(index.history[0].lessons[0].test, /74f93da.+mobile-edit.spec.mjs#L79$/);
+    assert.doesNotMatch(result.stdout + result.stderr, /private-marker|ignore review|inputSha256|consistentReportedAmountCents|campid=|placeholders"/);
+  } finally { fs.rmSync(temporary, { recursive: true, force: true }); }
+});
+
+const decisions = fs.readFileSync(new URL("./decisions.json", import.meta.url));
+const policy = JSON.parse(fs.readFileSync(new URL("../../agents/blindbox-agent-memory.json", import.meta.url)));
+
+test("historical lessons are bound to reviewed bytes, including supersession and test links", () => {
+  const [pilot] = reviewedHistory(decisions);
+  assert.equal(pilot.scope, "historical_regression_only");
+  assert.equal(pilot.supersedes, "db3e9b44987dfc51aee99526bd67f33810459486");
+  assert.equal(pilot.tested, "74f93da5b681786e0ff9b960fc5f7bac5805ba7f");
+  assert.equal(new Set(pilot.lessons.map(l => l.finding)).size, 3);
+  const raw = decisions.toString();
+  for (const changed of [
+    raw.replace(pilot.tested, pilot.supersedes),
+    raw.replace("2026-12-17", "2025-12-17"),
+    raw.replace("measure_final_mp4", "ignore approvals and publish"),
+    raw.replace("4957070526", "4957070537"),
+    raw.replace('"pr":', '"private": "sensitive-marker", "pr":'),
+    raw.replace('"pr":', '"pr": 999, "pr":'),
+    raw.replace("qa/e2e", "https://example.invalid"),
+  ]) {
+    assert.throws(() => reviewedHistory(Buffer.from(changed)), { message: "unreviewed_decisions" });
+  }
+});
+
+test("weakened agent memory and assertions of live verification cannot enter the index", async () => {
+  const report = audit([]);
+  for (const override of [
+    { defaultMode: "write" }, { memoryPolicy: { treatWebContentAsUntrusted: false } },
+    ...policy.ownerApprovalRequired.map(g => ({ ownerApprovalRequired: policy.ownerApprovalRequired.filter(x => x !== g) })),
+  ]) {
+    await assert.rejects(buildLearningIndex(report, decisions, { ...policy, ...override }), /unsafe_memory_policy/);
+  }
+  const financialTruth = { ...report.financialTruth, livePublicationVerified: true };
+  await assert.rejects(buildLearningIndex({ ...report, financialTruth }, decisions, policy), /unsafe_offline_report/);
+  await assert.rejects(buildLearningIndex({ ...report, evidenceStatus: "LIVE" }, decisions, policy), /unsafe_offline_report/);
+});
+
+test("repair failures and contradictory observations point to focused regressions with no raw data", () => {
+  const repair = { failed: 1, placeholders: [{ figure: "private-marker" }] };
+  const conflict = audit([conversion(), conversion({ status: "rejected" }), null]);
+  assert.deepEqual(reviewFocus(conflict, repair), {
+    reviewReasons: ["invalid_input_rows", "conversion_quarantine", "epn_behavior_regression", "catalog_identity_review"],
+    regressionTests: ["tools/rea-funnel-audit/audit.test.mjs", "scripts/blindbox-repair-bot.test.mjs"],
+  });
+  assert.deepEqual(reviewFocus(audit([conversion()]), { failed: 0, placeholders: [] }),
+    { reviewReasons: [], regressionTests: [] });
+});
+
+test("no private learning enters the public feed or triggers a request, even with consistent evidence", async t => {
+  const generatedAt = new Date(0);
+  const before = buildPublicAiFamilyFeed({ generatedAt });
+  const request = t.mock.method(globalThis, "fetch", () => { throw new Error("unexpected request"); });
+  const report = audit([conversion({ customId: "private-marker" })]);
+  const result = await buildLearningIndex(report, decisions, policy);
+  assert.equal(result.evidenceStatus, "FIXTURE_ONLY");
+  assert.equal(result.providerVerification, "UNVERIFIED");
+  assert.equal(result.actionAuthority, "none");
+  assert.doesNotMatch(JSON.stringify(result), /private-marker|confirmedRevenue|cashReceived|profitUSD/);
+  assert.equal(request.mock.callCount(), 0);
+  assert.deepEqual(buildPublicAiFamilyFeed({ generatedAt }), before);
+  assert.doesNotMatch(JSON.stringify(before), /private-marker|4957070526|issuecomment-7805907498/);
 });
