@@ -18,7 +18,7 @@ export async function POST(request) {
   }
   let plan;
   try {
-    plan = preview(await request.json(), process.env.NEXT_PUBLIC_EPN_CAMPID);
+    plan = preview(await request.json(), String(process.env.NEXT_PUBLIC_EPN_CAMPID || "").trim());
   } catch {
     return reply({ error: "Check the title and captions. Remove links and markup." }, 400);
   }

@@ -86,6 +86,7 @@ test("stored edited bytes must match before staging",async()=>{
 });
 
 import { containsLink, disclosureLines } from "../lib/mobile-cut.mjs";
+import { buildReviewCaption } from "../lib/review-caption.mjs";
 import { HAIR_SALON_TITLE,HAIR_SALON_SHA256 } from "../lib/hair-salon-asset.mjs";
 import { POST as previewRoute } from "../app/api/media/edit-preview/route.js";
 
@@ -105,7 +106,17 @@ test("captions reject bare domains, regressing timestamps and unreadable disclos
 
 test("canonical series alias preserves the exact asset rule and rejects unrelated figure families",()=>{
   const props={title:HAIR_SALON_TITLE,transcript:"",hash:HAIR_SALON_SHA256};
-  assert.equal(preview(props,"5339000000").reason,null);
+  const plan = preview(props,"5339000000");
+  assert.equal(plan.reason,null);
+  const item = {video_url: REVIEW_OBJECT_PREFIX + "media/review/sha256-" + props.hash + ".mp4",
+    research_run_id: plan.run, title: props.title, vertical: "other_collectible"};
+  for (const row of plan.channels) {
+    const canonical = buildReviewCaption(item,row.service);
+    assert.equal(typeof row.caption,"string");
+    assert.equal(row.caption,canonical.caption);
+    assert.equal(row.url,canonical.trackedCta);
+    assert.match(row.caption,/#ad/);
+  }
   assert.ok(preview({...props,hash:"a".repeat(64)},"5339000000").reason);
   for(const other of ["Smiski","Sonny Angel","Hirono"])
     assert.ok(subject(HAIR_SALON_TITLE,other).hold);
@@ -115,6 +126,7 @@ test("preview authenticates both code types, rejects bad metadata and exposes on
   const org="a".repeat(24),yt="b".repeat(24),tt="c".repeat(24);
   const serviceId="UC"+"X".repeat(22),externalLink="https://tiktok.com/@fixture";
   const env={OWNER_CONTROL_CODE:"owner-fixture",EVIDENCE_UPLOAD_CODE:"upload-fixture",
+    NEXT_PUBLIC_EPN_CAMPID:"  5339000000  ",
     BLINDBOX_NATIVE_BUFFER_ORGANIZATION_ID:org,BLINDBOX_NATIVE_YOUTUBE_ID:yt,
     BLINDBOX_NATIVE_TIKTOK_ID:tt,BLINDBOX_NATIVE_YOUTUBE_CHANNEL:serviceId,
     BLINDBOX_NATIVE_TIKTOK_PROFILE:externalLink,BLINDBOX_NATIVE_BUFFER_TOKEN:"disposable"};
@@ -138,7 +150,10 @@ test("preview authenticates both code types, rejects bad metadata and exposes on
   for (const code of ["owner-fixture","upload-fixture"]) {
     const response=await request(code);
     assert.match(response.headers.get("Cache-Control"),/no-store/);
-    assert.deepEqual((await response.json()).accounts,{youtube:serviceId,tiktok:externalLink});
+    const body = await response.json();
+    assert.deepEqual(body.accounts,{youtube:serviceId,tiktok:externalLink});
+    assert.ok(body.channels.every(row=>typeof row.caption==="string" && row.url));
+    assert.match(body.reason,/assignment/);
   }
   channels[1].isDisconnected=true;
   assert.equal((await (await request("owner-fixture")).json()).accounts,null);
@@ -205,4 +220,17 @@ test("edited storage upload requires definitive absence, without retrying unknow
   assert.equal(puts, 1);
   await ensureEditedUpload({url, put, fetchImpl:async()=>new Response(null,{status:200})});
   assert.equal(puts, 1);
+});
+
+test("caption drafting either emits readable serialized cues or fails closed",()=>{
+  const longWord = "x".repeat(30);
+  const result = subtitles(captionDraft([{text:longWord,timestamp:[0,0.2]}],4),4);
+  assert.equal(result[0].text,longWord);
+  assert.ok(result[0].end >= longWord.length / 23);
+  for(const [words,duration] of [
+    [[{text:"Hello",timestamp:[0,0.1]},{text:"x".repeat(50),timestamp:[0.2,0.3]}],4],
+    [[{text:"Late",timestamp:[3.8,3.9]}],4],
+    [[{text:"x".repeat(60),timestamp:[0,0.8]}],1],
+    [[{text:"amazon.com",timestamp:[0,2]}],4],
+  ]) assert.throws(()=>captionDraft(words,duration),/readable aligned captions/);
 });

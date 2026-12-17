@@ -21,12 +21,12 @@ function wait(video, event) {
 function lines(ctx, copy) {
   const result = [];
   for (const word of copy.split(/\s+/)) {
-    if (ctx.measureText(word).width > 590) throw Error("Shorten the longest caption word.");
+    if (ctx.measureText(word).width > 590) throw Error("Shorten the longest title or caption word.");
     const line = result.at(-1);
     if (line && ctx.measureText(line + " " + word).width <= 590) result[result.length - 1] += " " + word;
     else result.push(word);
   }
-  if (result.length > 3) throw Error("Split the caption into shorter cues.");
+  if (result.length > 3) throw Error("Shorten the title or split the caption into shorter cues.");
   return result;
 }
 
