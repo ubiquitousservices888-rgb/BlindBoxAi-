@@ -107,7 +107,7 @@ audited financial evidence. No product was purchased or provisioned.
 | Priority | Reference | Relevant behavior | BlindBoxAI application | License/cost boundary |
 | --- | --- | --- | --- | --- |
 | 1 | [Dub attribution](https://dub.co/docs/concepts/attribution) | Separate click, lead and sale identities; invoice idempotency | Keep campaign/Custom ID joins and quarantine contradictory supplied evidence; obtain actual EPN reports for conversion proof | AGPLv3 outside named enterprise directories; enterprise code has a commercial license. Existing provider reports remain authoritative. |
-| 2 | [Postiz](https://postiz.com/) | Queue, provider adapters and recoverable upload identities | Reconcile the existing accepted post ID before any retry; preserve Blue and public proof | AGPL-3.0. Self hosting still requires infrastructure and platform app authorization; no Buffer replacement approved here. |
+| 2 | [Postiz](https://postiz.com/) | Queue, provider adapters and recoverable upload identities | Reconcile the existing accepted post ID before any retry. Preserve immutable native Buffer owner approval and independent public playback proof | AGPL-3.0. Self hosting still requires infrastructure and platform app authorization; no Buffer replacement approved here. |
 | 3 | [Ghost memberships](https://docs.ghost.org/members) | Confirmed email membership and Stripe-linked paid access | Finish the single existing Pro implementation and actual email/webhook proof | MIT application; hosting/email and Stripe processing costs remain. Pro PR #331 already owns this scope. |
 | 4 | [Umami](https://umami.is/) | Campaign/event/funnel reporting | Present observed visits and clicks separately from provider-confirmed results | MIT. Existing consent-gated PostHog path already covers much of this; adding a second analytics stack has no demonstrated benefit. |
 | 5 | [changedetection.io](https://github.com/dgtlmoon/changedetection.io) | Selected-element changes and restock alerts | Apply content-diff/freshness methods to already-approved source checks | Apache-2.0. Self hosting consumes compute; hosted subscription costs money. A page change does not establish a completed sale. |
@@ -152,8 +152,7 @@ This tool adds no production route, schedule, billing flow or deployment change.
 ## Review index
 
 [December 17 directive in #343](https://github.com/ubiquitousservices888-rgb/BlindBoxAi-/issues/343#issuecomment-7805907498)
-extends this diagnostic. The earlier Postiz table's Blue recommendation is
-superseded. Revenue stages 5–8 retain signed clearance, immutable media and
+extends this diagnostic and supersedes the old Blue guidance. Revenue stages 5–8 retain signed clearance, immutable media and
 destination binding, native Buffer owner review per destination and independent
 provider evidence. A draft, approval and public playback are distinct events.
 

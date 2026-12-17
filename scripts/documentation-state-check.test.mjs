@@ -84,6 +84,21 @@ test("the legacy inventory alone cannot establish the owner review path", (t) =>
   assert.match(result.stderr, /native Buffer owner review/i);
 });
 
+test("the retired workflow cannot be listed as the canonical publisher", (t) => {
+  const root = fixture(t);
+  const file = path.join(root, "docs/CURRENT_STATE.md");
+  const baseline = fs.readFileSync(file, "utf8");
+  for (const text of [
+    baseline.replace("Legacy inventory:", "Workflow:"),
+    baseline + "Canonical publisher: publish-approved-reviews.yml\n",
+  ]) {
+    fs.writeFileSync(file, text);
+    const result = run(root);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /legacy review-queue workflow/);
+  }
+});
+
 test("secondary docs cannot redefine the canonical state vocabulary", (t) => {
   const root = fixture(t);
   fs.appendFileSync(

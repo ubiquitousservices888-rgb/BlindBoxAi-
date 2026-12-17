@@ -12,7 +12,7 @@ This file is a short entry point, **not** a replacement for [AGENTS.md](../AGENT
 ## Owner authority and security
 
 - **Never merge, deploy, schedule/publish content, send outreach, spend money, delete branches/records, or modify credentials without explicit owner authorization.** A successful CI run is not that authorization.
-- The old Blue instructions are superseded. Preserve immutable exact-video and destination binding, independent clearance, explicit YouTube audience choice and native Buffer owner review for YouTube/TikTok. Never revive the retired publisher or treat a draft as approval.
+- The old Blue instructions are superseded. Preserve Yellow upload/review, immutable media and destination binding, independent clearance and explicit YouTube audience choice. Require owner approval of the exact video in native Buffer for each YouTube or TikTok destination. Do not silently add X or LinkedIn as canonical targets. Never revive the retired publisher or treat a draft as approval.
 - The repository is public: never commit or echo secrets, tokens, private raw conversation records, private owner photos, or other unpublished originals. Never use real environment values as fixtures.
 - For owner-supplied collectible examples, use redacted or synthetic example identifiers in public UI and tests. Obtain separate permission before publishing real photos.
 
