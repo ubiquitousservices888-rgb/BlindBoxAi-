@@ -1,0 +1,30 @@
+[
+  {
+    "date": "2026-12-17",
+    "pr": 362,
+    "directive": 7805907498,
+    "baseline": "db3e9b44987dfc51aee99526bd67f33810459486",
+    "tested": "74f93da5b681786e0ff9b960fc5f7bac5805ba7f",
+    "releaseRun": 50125842748,
+    "lessons": [
+      {
+        "finding": 4957070526,
+        "boundary": "input_video_track",
+        "decision": "reject_before_recording",
+        "test": "qa/e2e/mobile-edit.spec.mjs#L79"
+      },
+      {
+        "finding": 4957070537,
+        "boundary": "encoded_duration",
+        "decision": "measure_final_mp4",
+        "test": "qa/e2e/mobile-edit.spec.mjs#L107"
+      },
+      {
+        "finding": 4957070543,
+        "boundary": "srt_index_only",
+        "decision": "return_caption_validation_error",
+        "test": "scripts/media-upload-config.test.mjs#L238"
+      }
+    ]
+  }
+]
