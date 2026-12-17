@@ -31,12 +31,19 @@ test("phone edit rejects changed stored bytes, retries once and stages only the 
   const origin = "http://localhost:3051";
   let plan, stored, publicUrl;
   const calls = [];
-  let corrupt = true;
+  let corrupt = true, probeUnavailable = false;
   await page.route("**/*", async (route) => {
     const req = route.request();
     const url = new URL(req.url());
     const cors = { "access-control-allow-origin": origin };
     if (url.origin === new URL(REVIEW_OBJECT_PREFIX).origin) {
+      if (req.method() === "HEAD" && url.href === publicUrl) {
+        if (probeUnavailable) {
+          probeUnavailable = false;
+          return route.fulfill({ headers: cors, status: 503 });
+        }
+        return route.fulfill({ headers: cors, status: stored ? 200 : 404 });
+      }
       if (req.method() === "PUT") {
         calls.push("upload");
         const data = await new Response(req.postDataBuffer(), {
@@ -44,6 +51,7 @@ test("phone edit rejects changed stored bytes, retries once and stages only the 
         }).formData();
         stored = Buffer.from(await data.get("").arrayBuffer());
         assert.notDeepEqual(stored, clip);
+        probeUnavailable = true;
         return route.abort("connectionreset"); // Stored, but PUT response lost.
       }
       if (url.href === publicUrl && stored) {
@@ -100,12 +108,15 @@ test("phone edit rejects changed stored bytes, retries once and stages only the 
   assert.deepEqual(calls, []);
   await page.getByLabel(/I checked the edit/).check();
   await page.getByText("Upload & stage for research", { exact: true }).click();
-  await page.getByText(/Stored video differs/).waitFor();
+  await page.getByText("Retry upload", { exact: true }).waitFor();
   assert.deepEqual(calls, ["ticket", "upload"]);
+  await page.getByText("Retry upload", { exact: true }).click();
+  await page.getByText(/Stored video differs/).waitFor();
+  assert.deepEqual(calls, ["ticket", "upload", "ticket"]);
   assert.equal(await page.locator('input[type=file]').first().isDisabled(),true);
   assert.equal(await page.locator('form select').first().isDisabled(),true);
   corrupt = false;
   await page.getByText("Retry research staging only").click();
   await page.getByText("Ready for owner review.", { exact: true }).waitFor();
-  assert.deepEqual(calls, ["ticket", "upload", "stage"]);
+  assert.deepEqual(calls, ["ticket", "upload", "ticket", "stage"]);
 });

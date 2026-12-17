@@ -1,7 +1,7 @@
 "use client";
 
 import CutPreview from "./CutPreview";
-import { containsLink, cutIdentity, checkReceipt, digest, verifyHostedEdit } from "../../lib/mobile-cut.mjs";
+import { containsLink, cutIdentity, checkReceipt, digest, ensureEditedUpload, verifyHostedEdit } from "../../lib/mobile-cut.mjs";
 import { REVIEW_OBJECT_PREFIX } from "../../lib/hair-salon-asset.mjs";
 import { useState } from "react";
 import { resolvePublicVideoTitle } from "../../lib/public-video-title.mjs";
@@ -256,16 +256,9 @@ export default function MediaUploadForm({disclosure}) {
       }
 
       setStatus("uploading");
-      try {
-        await uploadToSignedUrl({ signedUrl: ticket.signedUrl, file: upload, onProgress: setProgress });
-      } catch (failure) {
-        if (!editing) throw failure;
-        // A lost response or conflict can mean the object already exists.
-        // Proceed only to the same full readback required after a successful PUT.
-        const probe=await fetch(cut.identity.url,{method:"HEAD",redirect:"error",cache:"no-store",
-          credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(15000)}).catch(()=>null);
-        if (probe?.status===404) throw failure;
-      }
+      const put = () => uploadToSignedUrl({ signedUrl: ticket.signedUrl, file: upload, onProgress: setProgress });
+      if (editing) await ensureEditedUpload({ url: cut.identity.url, put });
+      else await put();
 
       if (!/^https:\/\//i.test(ticket.publicUrl)) throw new Error("Storage did not return a public HTTPS media URL.");
       const blob = { url: ticket.publicUrl, pathname: ticket.path };

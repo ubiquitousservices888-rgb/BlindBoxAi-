@@ -74,7 +74,7 @@ test("edited bytes bind campaign, attribution and an unapproved review receipt",
     assert.throws(()=>checkReceipt({...receipt,...patch},id,title));
 });
 
-import { verifyHostedEdit, digest } from "../lib/mobile-cut.mjs";
+import { verifyHostedEdit, digest, ensureEditedUpload } from "../lib/mobile-cut.mjs";
 test("stored edited bytes must match before staging",async()=>{
   const bytes=new TextEncoder().encode("clip");
   const hash=await digest(bytes);
@@ -142,4 +142,67 @@ test("preview authenticates both code types, rejects bad metadata and exposes on
   }
   channels[1].isDisconnected=true;
   assert.equal((await (await request("owner-fixture")).json()).accounts,null);
+});
+
+
+test("edited upload reconciles lost PUT before retry and verifies bytes before staging", async () => {
+  const bytes = new TextEncoder().encode("clip");
+  const hash = await digest(bytes);
+  let exists = false, unavailable = false, puts = 0, stages = 0;
+  const url = "https://fixture.invalid/media/review/sha256-" + hash + ".mp4";
+  const fetchImpl = async (target, options) => {
+    assert.equal(target, url);
+    assert.equal(options.method, "HEAD");
+    assert.equal(options.redirect, "error");
+    assert.equal(options.credentials, "omit");
+    assert.equal(options.cache, "no-store");
+    if (unavailable) {
+      unavailable = false;
+      return new Response(null, {status: 503});
+    }
+    return new Response(null, {status: exists ? 200 : 404});
+  };
+  const put = async () => {
+    puts++;
+    exists = true;
+    unavailable = true;
+    throw Error("PUT response lost");
+  };
+  const submit = () => ensureEditedUpload({url, put, fetchImpl});
+  await assert.rejects(submit(), /PUT response lost/);
+  assert.equal(puts, 1);
+  await submit(); // Matching identity exists: never issue another PUT.
+  assert.equal(puts, 1);
+  const stage = async (value) => {
+    await verifyHostedEdit(new Response(value, {headers:{
+      "Content-Type":"video/mp4", "Content-Length":"4"
+    }}), hash, 4);
+    stages++;
+  };
+  await assert.rejects(stage("Clip"), /Stored video differs/);
+  await assert.rejects(stage("Clip"), /Stored video differs/);
+  assert.equal(stages, 0);
+  await stage(bytes);
+  assert.equal(stages, 1);
+  assert.equal(puts, 1);
+});
+
+test("edited storage upload requires definitive absence, without retrying unknown or redirected probes", async () => {
+  let puts = 0;
+  const put = async () => { puts++; };
+  const url = "https://fixture.invalid/clip.mp4";
+  for (const response of [
+    {status: 200, redirected: true},
+    {status: 403, redirected: false},
+    {status: 429, redirected: false},
+    {status: 503, redirected: false},
+  ]) {
+    await assert.rejects(ensureEditedUpload({url, put, fetchImpl:async()=>response}), /Storage state unavailable/);
+  }
+  await assert.rejects(ensureEditedUpload({url, put, fetchImpl:async()=>{throw Error("offline");}}), /offline/);
+  assert.equal(puts, 0);
+  await ensureEditedUpload({url, put, fetchImpl:async()=>new Response(null,{status:404})});
+  assert.equal(puts, 1);
+  await ensureEditedUpload({url, put, fetchImpl:async()=>new Response(null,{status:200})});
+  assert.equal(puts, 1);
 });
