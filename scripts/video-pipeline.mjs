@@ -24,8 +24,13 @@ if (command === "validate") {
   if (process.stdout.isTTY && !process.env.CI) console.log("Review run", result.run);
   console.log("FIELD_NOTES_REVIEW_QUEUE: STAGED_UNAPPROVED");
 } else if (command === "field-notes") {
-  const { renderNotes } = await import("../lib/field-notes.mjs");
-  await renderNotes(arg("model"), arg("output"));
+  if (process.argv.includes("--shipping")) {
+    const { renderShipping } = await import("../lib/field-notes-shipping.mjs");
+    await renderShipping(arg("output"));
+  } else {
+    const { renderNotes } = await import("../lib/field-notes.mjs");
+    await renderNotes(arg("model"), arg("output"));
+  }
 } else if (command === "daily") {
   if (process.env.ALLOW_MANUAL_VIDEO_RENDER !== "true") {
     throw new Error("Video rendering is paused. Set ALLOW_MANUAL_VIDEO_RENDER=true only for an owner-reviewed manual run.");
