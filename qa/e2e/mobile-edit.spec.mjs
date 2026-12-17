@@ -13,12 +13,10 @@ test.use({
   serviceWorkers: "block",
 });
 
-test("phone edit rejects changed stored bytes, retries once and stages only the edited copy", async ({ page, baseURL }) => {
-  test.setTimeout(90_000);
   // Synthetic 4-second 360x640 H.264 clip: flat blue, then a mint rectangle.
   // Generated offline using FFmpeg's color/drawbox filters and libx264.
   // Keeping the small fixture inline avoids network, provider or encoder setup.
-  const clip = Buffer.from(
+const clip = Buffer.from(
     "AAAAJGZ0eXBpc29tAAACAGlzb21pc282aXNvMmF2YzFtcDQxAAAC7W1vb3YAAABsbXZoZAAAAAAAAAAAAAAAAAAAA+gAAAAAAAEA" +
     "AAEAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
     "AAIAAAHwdHJhawAAAFx0a2hkAAAAAwAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAA" +
@@ -65,6 +63,62 @@ test("phone edit rejects changed stored bytes, retries once and stages only the 
     "AABD",
     "base64",
   );
+
+async function isolatedEditor(page,baseURL,buffer) {
+  const origin=new URL(baseURL).origin;
+  await page.route("**/*",route=>{
+    const url=new URL(route.request().url());
+    if (url.origin!==origin || url.pathname.startsWith("/api/")) return route.abort();
+    return route.continue();
+  });
+  await page.goto(origin+"/media-upload");
+  await page.getByText("Reject optional analytics").click();
+  await page.locator("input[type=file]").first().setInputFiles({name:"card-check.mp4",mimeType:"video/mp4",buffer});
+}
+
+test("audio-only MP4 stops before an edit can be saved or staged",async ({page,baseURL})=>{
+  // Two seconds of silent AAC, generated offline. No private media or runtime encoder.
+  const audio=Buffer.from(
+    "AAAAHGZ0eXBpc29tAAACAGlzb21pc28ybXA0MQAAA5Jtb292AAAAbG12aGQAAAAAAAAAAAAAAAAAAAPoAAAH0AABAAABAAAAAAAA" +
+    "AAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAACvXRy" +
+    "YWsAAABcdGtoZAAAAAMAAAAAAAAAAAAAAAEAAAAAAAAH0AAAAAAAAAAAAAAAAQEAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAA" +
+    "AAAAAAAAAEAAAAAAAAAAAAAAAAAAACRlZHRzAAAAHGVsc3QAAAAAAAAAAQAAB9AAAAQAAAEAAAAAAjVtZGlhAAAAIG1kaGQAAAAA" +
+    "AAAAAAAAAAAAAD6AAACBAFXEAAAAAAAtaGRscgAAAAAAAAAAc291bgAAAAAAAAAAAAAAAFNvdW5kSGFuZGxlcgAAAAHgbWluZgAA" +
+    "ABBzbWhkAAAAAAAAAAAAAAAkZGluZgAAABxkcmVmAAAAAAAAAAEAAAAMdXJsIAAAAAEAAAGkc3RibAAAAH5zdHNkAAAAAAAAAAEA" +
+    "AABubXA0YQAAAAAAAAABAAAAAAAAAAAAAQAQAAAAAD6AAAAAAAA2ZXNkcwAAAAADgICAJQABAASAgIAXQBUAAAAAAQ2IAAACQQWA" +
+    "gIAFFAhW5QAGgICAAQIAAAAUYnRydAAAAAAAAQ2IAAACQQAAACBzdHRzAAAAAAAAAAIAAAAgAAAEAAAAAAEAAAEAAAAAHHN0c2MA" +
+    "AAAAAAAAAQAAAAEAAAAhAAAAAQAAAJhzdHN6AAAAAAAAAAAAAAAhAAAAFQAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAE" +
+    "AAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAA" +
+    "BAAAAAQAAAAEAAAABAAAAAQAAAAEAAAAFHN0Y28AAAAAAAAAAQAAA74AAAAac2dwZAEAAAByb2xsAAAAAgAAAAH//wAAABxzYmdw" +
+    "AAAAAHJvbGwAAAABAAAAIQAAAAEAAABhdWR0YQAAAFltZXRhAAAAAAAAACFoZGxyAAAAAAAAAABtZGlyYXBwbAAAAAAAAAAAAAAA" +
+    "ACxpbHN0AAAAJKl0b28AAAAcZGF0YQAAAAEAAAAATGF2ZjYxLjcuMTAzAAAACGZyZWUAAACdbWRhdN4CAExhdmM2MS4xOS4xMDEA" +
+    "AjBADgEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARgg" +
+    "BwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAH",
+    "base64",
+  );
+  await isolatedEditor(page,baseURL,audio);
+  await page.getByLabel(/Make a silent/).check();
+  await page.getByText("Create edited preview").click();
+  await expect(page.getByText(/MP4 with a video track/)).toBeVisible({timeout:15000});
+  await expect(page.getByText("Save edited MP4")).toHaveCount(0);
+  await expect(page.getByText("Check destinations")).toHaveCount(0);
+});
+
+test("multi-cut preview reports the duration of the encoded MP4",async ({page,baseURL})=>{
+  await isolatedEditor(page,baseURL,clip);
+  await page.locator("form textarea").fill("1\n00:00:00,200 --> 00:00:00,900\nFirst\n\n2\n00:00:03,000 --> 00:00:03,700\nSecond");
+  await page.getByText("Create edited preview").click();
+  const video=page.locator("form video");
+  await expect(video).toBeVisible({timeout:20000});
+  await expect.poll(()=>video.evaluate(v=>v.readyState)).toBeGreaterThan(0);
+  const encoded=await video.evaluate(v=>v.duration);
+  expect(encoded).toBeGreaterThan(1);
+  expect(encoded).toBeLessThan(4);
+  await expect(page.locator("form")).toContainText(encoded.toFixed(1)+" seconds");
+});
+
+test("phone edit rejects changed stored bytes, retries once and stages only the edited copy", async ({ page, baseURL }) => {
+  test.setTimeout(90_000);
   const origin = new URL(baseURL).origin;
   let plan, stored, publicUrl, signedUrl;
   const accounts = { youtube: "UC" + "X".repeat(22), tiktok: "https://tiktok.com/@fixture" };

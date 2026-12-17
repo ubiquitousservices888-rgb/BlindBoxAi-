@@ -1,4 +1,7 @@
+import { readVideoMetadata } from "./metadata.js";
 import { subtitles, intervals } from "../../lib/mobile-cut.mjs";
+
+const POLL_MS = 32;
 
 function wait(video, event) {
   return new Promise((resolve, reject) => {
@@ -51,6 +54,8 @@ export async function edit(file, title, transcript, silent, disclosure, onProgre
     const loaded = wait(video, "loadeddata");
     video.src = url;
     await loaded;
+    if (![video.videoWidth, video.videoHeight].every(value => Number.isFinite(value) && value > 0))
+      throw Error("Choose an MP4 with a video track.");
     const duration = video.duration;
     if (!Number.isFinite(duration) || duration < 1 || duration > 180) throw Error("Choose a 1–180 second MP4.");
     const cues = silent ? [{ start: 0, end: duration, text: title }] : subtitles(transcript, duration);
@@ -133,7 +138,7 @@ export async function edit(file, title, transcript, silent, disclosure, onProgre
           throw Error("Playback interrupted. Keep this page visible and retry.");
         paint();
         onProgress(Math.floor((100 * (elapsed+video.currentTime-cut.start)) / total));
-        await new Promise((resolve) => setTimeout(resolve, 32));
+        await new Promise((resolve) => setTimeout(resolve, POLL_MS));
       }
       video.pause();
       recorder.pause();
@@ -144,8 +149,14 @@ export async function edit(file, title, transcript, silent, disclosure, onProgre
     if (error) throw error;
     const out = new File(chunks, "edited.mp4", { type: "video/mp4" });
     if (!out.size || out.size > 100 * 1024 * 1024) throw Error("Edit empty or over 100 MB. Try a shorter clip.");
+    // Each retained interval can overrun by one poll. Keep truncation and
+    // excessive drift blocked, and compare upload metadata to the actual file.
+    const { durationSeconds: seconds, width: w, height: h } = await readVideoMetadata(out);
+    if (w !== canvas.width || h !== canvas.height || seconds < 1 || seconds > 180 ||
+        total - seconds > 0.65 || seconds - total > 0.65 + cuts.length * POLL_MS / 1000)
+      throw Error("Unexpected encoded dimensions or duration. Check the edit and retry.");
     onProgress(100);
-    return { file: out, seconds: total, codec: mimeType };
+    return { file: out, seconds, codec: mimeType };
   } finally {
     if (recorder && recorder.state !== "inactive") recorder.stop();
     stream?.getTracks().forEach((track) => track.stop());

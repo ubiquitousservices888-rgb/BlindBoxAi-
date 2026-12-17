@@ -234,3 +234,10 @@ test("caption drafting either emits readable serialized cues or fails closed",()
     [[{text:"amazon.com",timestamp:[0,2]}],4],
   ]) assert.throws(()=>captionDraft(words,duration),/readable aligned captions/);
 });
+
+test("index-only SRT blocks report a caption error, not an internal exception", () => {
+  for (const bad of ["1", "1\n\n2", "1\n00:00:00,000 --> 00:00:01,000\nHello\n\n2"]) {
+    assert.throws(() => subtitles(bad, 4), {name:"Error", message:"Paste timed SRT captions or choose a silent edit."});
+  }
+  assert.deepEqual(subtitles("1\n00:00:00,000 --> 00:00:01,000\nHello", 4), [{start:0,end:1,text:"Hello"}]);
+});

@@ -1,5 +1,6 @@
 "use client";
 
+import { readVideoMetadata } from "./metadata.js";
 import CutPreview from "./CutPreview";
 import { containsLink, cutIdentity, checkReceipt, digest, ensureEditedUpload, verifyHostedEdit } from "../../lib/mobile-cut.mjs";
 import { REVIEW_OBJECT_PREFIX } from "../../lib/hair-salon-asset.mjs";
@@ -33,37 +34,6 @@ function normalizeUploadError(error) {
   if (/token has expired|ticket/i.test(message)) return "Upload authorization expired. Tap Upload & stage for research again.";
   if (/abort|timeout/i.test(message)) return "Upload timed out. Keep this page open and retry once.";
   return message;
-}
-
-function readVideoMetadata(file) {
-  return new Promise((resolve, reject) => {
-    const objectUrl = URL.createObjectURL(file);
-    const video = document.createElement("video");
-    const cleanup = () => {
-      video.removeAttribute("src");
-      video.load();
-      URL.revokeObjectURL(objectUrl);
-    };
-    video.preload = "metadata";
-    video.onloadedmetadata = () => {
-      const metadata = {
-        durationSeconds: Number(video.duration),
-        width: Number(video.videoWidth),
-        height: Number(video.videoHeight),
-      };
-      cleanup();
-      if (![metadata.durationSeconds, metadata.width, metadata.height].every((value) => Number.isFinite(value) && value > 0)) {
-        reject(new Error("Could not read valid duration and dimensions from this MP4."));
-        return;
-      }
-      resolve(metadata);
-    };
-    video.onerror = () => {
-      cleanup();
-      reject(new Error("Could not read this MP4's video metadata."));
-    };
-    video.src = objectUrl;
-  });
 }
 
 async function requestUploadTicket({ accessCode, path, sizeBytes }) {
