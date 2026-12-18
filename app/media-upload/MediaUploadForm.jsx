@@ -11,6 +11,8 @@ import { assertYoutubeShortsMetadata } from "../../lib/review-shorts-eligibility
 const STORAGE_BROKER = "/api/media/free-upload-ticket";
 const MOBILE_UPLOAD_TIMEOUT_MS = 30 * 60 * 1000;
 const MAX_VIDEO_SIZE = 100 * 1024 * 1024;
+const READBACK_MIN_TIMEOUT_MS = 120000;
+const READBACK_BYTES_PER_SECOND = 100000;
 
 function safeTitleFromFile(name) {
   return String(name || "Collector research video")
@@ -74,9 +76,12 @@ function uploadToSignedUrl({ signedUrl, file, onProgress }) {
 }
 
 async function stageForResearch({ accessCode, blob, title, file, metadata, identity }) {
+  // Allow large files to be verified over slower mobile links, with a
+  // deadline bounded by the upload size limit.
+  const readbackTimeout = Math.max(READBACK_MIN_TIMEOUT_MS, Math.ceil(1000 * file.size / READBACK_BYTES_PER_SECOND));
   const stored = await fetch(identity.url, {
     cache: "no-store", redirect: "error", credentials: "omit",
-    referrerPolicy: "no-referrer", signal: AbortSignal.timeout(120000),
+    referrerPolicy: "no-referrer", signal: AbortSignal.timeout(readbackTimeout),
   });
   await verifyHostedEdit(stored, identity.hash, file.size);
   const response = await fetch("/api/owner/stage-review", {
