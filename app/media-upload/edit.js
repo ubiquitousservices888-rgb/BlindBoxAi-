@@ -1,25 +1,7 @@
-import { readVideoMetadata } from "./metadata.js";
+import { openLocalVideo, readVideoMetadata, waitForVideo } from "./metadata.js";
 import { subtitles, intervals } from "../../lib/mobile-cut.mjs";
 
 const POLL_MS = 32;
-
-function wait(video, event) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(Error("Video decoding timed out.")), 12000);
-    video.addEventListener(
-      event,
-      () => {
-        clearTimeout(timer);
-        resolve();
-      },
-      { once: true },
-    );
-    video.onerror = () => {
-      clearTimeout(timer);
-      reject(Error("Cannot decode this MP4."));
-    };
-  });
-}
 
 function lines(ctx, copy) {
   const result = [];
@@ -40,23 +22,15 @@ export async function edit(file, title, transcript, silent, disclosure, onProgre
     silent ? ["video/mp4;codecs=avc1"] : ["video/mp4;codecs=avc1,mp4a.40.2", "video/mp4;codecs=avc1,opus"]
   ).find((type) => MediaRecorder.isTypeSupported(type));
   if (!mimeType) throw Error("No compatible MP4 encoder. Your original is unchanged.");
-  const video = document.createElement("video");
-  video.playsInline = true;
-  video.muted = silent;
-  const url = URL.createObjectURL(file);
-  let audio, stream, recorder;
+  let audio, stream, recorder, media;
   try {
     if (!silent) {
       audio = new AudioContext();
       await audio.resume();
       if (audio.state !== "running") throw Error("Audio unavailable. Check browser playback permissions.");
     }
-    const loaded = wait(video, "loadeddata");
-    video.src = url;
-    await loaded;
-    if (![video.videoWidth, video.videoHeight].every(value => Number.isFinite(value) && value > 0))
-      throw Error("Choose an MP4 with a video track.");
-    const duration = video.duration;
+    media = await openLocalVideo(file, { frame: true, muted: silent });
+    const { video, metadata: { durationSeconds: duration } } = media;
     if (!Number.isFinite(duration) || duration < 1 || duration > 180) throw Error("Choose a 1–180 second MP4.");
     const cues = silent ? [{ start: 0, end: duration, text: title }] : subtitles(transcript, duration);
     const cuts = intervals(cues, duration);
@@ -92,9 +66,8 @@ export async function edit(file, title, transcript, silent, disclosure, onProgre
     let elapsed = 0;
     for (const cut of cuts) {
       if (cut.start > 0) {
-        const seek = wait(video, "seeked");
-        video.currentTime = cut.start;
-        await seek;
+        await waitForVideo(video, "seeked", () => { video.currentTime = cut.start; },
+          { ready: () => !video.seeking && video.currentTime === cut.start });
       }
       const paint = () => {
         const t = video.currentTime;
@@ -160,10 +133,8 @@ export async function edit(file, title, transcript, silent, disclosure, onProgre
   } finally {
     if (recorder && recorder.state !== "inactive") recorder.stop();
     stream?.getTracks().forEach((track) => track.stop());
-    video.pause();
-    video.removeAttribute("src");
-    video.load();
-    URL.revokeObjectURL(url);
+    media?.video.pause();
+    media?.release();
     await audio?.close();
   }
 }

@@ -3,6 +3,7 @@
 // Uses a synthetic clip. No provider, cloud storage or queue requests leave the browser.
 import { test, expect } from "@playwright/test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { preview } from "../../lib/mobile-offer.mjs";
 import { REVIEW_OBJECT_PREFIX } from "../../lib/hair-salon-asset.mjs";
 
@@ -227,3 +228,83 @@ test("phone edit rejects changed stored bytes, retries once and stages only the 
   await page.getByText("Ready for owner review.", { exact: true }).waitFor();
   assert.deepEqual(calls, ["ticket", "upload", "ticket", "stage"]);
 });
+
+for (const isMobile of [false, true]) {
+  test.describe(isMobile ? "phone browser" : "desktop browser", () => {
+    test.use({ isMobile, hasTouch: isMobile });
+
+    for (const fixture of [
+      { name: "valid", bytes: clip },
+      { name: "truncated", bytes: clip.subarray(0, 256), error: /damaged|truncated|unsupported/ },
+      { name: "incompatible", bytes: Buffer.from("This is not a playable video."), error: /damaged|truncated|unsupported/ },
+    ]) {
+      test(`finished MP4: ${fixture.name}`, async ({ page, baseURL }) => {
+        const origin = new URL(baseURL).origin;
+        let ticket, stored;
+        const path = "media/review/sha256-" + createHash("sha256").update(clip).digest("hex") + ".mp4";
+        const publicUrl = REVIEW_OBJECT_PREFIX + path;
+        const signedUrl = publicUrl.replace("/object/public/", "/object/upload/sign/") + "?token=fixture";
+        const run = "rv-" + createHash("sha256").update(publicUrl).digest("hex").slice(0, 16);
+        const calls = [];
+        await page.route("**/*", async route => {
+          const url = new URL(route.request().url());
+          const req = route.request();
+          const cors = { "access-control-allow-origin": origin };
+          if (url.href === publicUrl && req.method() === "HEAD")
+            return route.fulfill({ status: stored ? 200 : 404, headers: cors });
+          if (url.href === publicUrl && stored)
+            return route.fulfill({ contentType: "video/mp4", headers: { ...cors, "content-length": String(stored.length) }, body: stored });
+          if (url.href === signedUrl && req.method() === "OPTIONS")
+            return route.fulfill({ status: 204, headers: {
+              ...cors, "access-control-allow-methods": "PUT", "access-control-allow-headers": "content-type, x-upsert",
+            } });
+          if (url.href === signedUrl && req.method() === "PUT") {
+            calls.push("put");
+            assert.equal(req.headers()["x-upsert"], "false");
+            const form = await new Response(req.postDataBuffer(), { headers: { "content-type": req.headers()["content-type"] } }).formData();
+            assert.equal(form.get("").type, "video/mp4");
+            stored = Buffer.from(await form.get("").arrayBuffer());
+            assert.deepEqual(stored, clip);
+            return route.abort("connectionreset");
+          }
+          if (url.origin !== origin) return route.abort();
+          if (url.pathname === "/api/media/free-upload-ticket") {
+            ticket = req.postDataJSON();
+            calls.push("ticket");
+            return route.fulfill({ json: { path, publicUrl, signedUrl } });
+          }
+          if (url.pathname === "/api/owner/stage-review") {
+            calls.push("stage");
+            const input = req.postDataJSON();
+            assert.equal(input.videoUrl, publicUrl);
+            assert.equal(input.sizeBytes, clip.length);
+            assert.equal(input.width, 360);
+            assert.equal(input.height, 640);
+            assert.ok(Math.abs(input.durationSeconds - 4) < 0.2);
+            return route.fulfill({ json: {
+              ...input, state: "READY_FOR_REVIEW", approved: false, researchRunId: run, campaignId: "bb-" + run,
+            } });
+          }
+          if (url.pathname.startsWith("/api/")) return route.abort();
+          return route.continue();
+        });
+        await page.goto(origin + "/media-upload");
+        await page.getByText("Reject optional analytics").click();
+        await page.getByLabel("Video preparation").selectOption("finished");
+        await page.getByLabel("Owner upload code").fill("disposable");
+        await page.locator("input[type=file]").setInputFiles({
+          name: "renamed.mp4", mimeType: "application/octet-stream", buffer: fixture.bytes,
+        });
+        await page.getByText("Upload & stage for research", { exact: true }).click();
+        if (fixture.error) {
+          await expect(page.locator("form").getByRole("alert")).toHaveText(fixture.error);
+          assert.equal(ticket, undefined);
+        } else {
+          await expect(page.getByText("Ready for owner review.", { exact: true })).toBeVisible();
+          assert.deepEqual(ticket, { path, sizeBytes: clip.length });
+          assert.deepEqual(calls, ["ticket", "put", "stage"]);
+        }
+      });
+    }
+  });
+}

@@ -241,3 +241,59 @@ test("index-only SRT blocks report a caption error, not an internal exception", 
   }
   assert.deepEqual(subtitles("1\n00:00:00,000 --> 00:00:01,000\nHello", 4), [{start:0,end:1,text:"Hello"}]);
 });
+
+for (const [name, first, second] of [
+  ["retries a transient read error and reports an unsupported codec", 2, 4],
+  ["recovers once from a metadata deadline and returns measured metadata", "deadline", "ready"],
+  ["reports a persistent deadline after one recovery", "deadline", "deadline"],
+  ["rejects a damaged stream without retrying", 3, null],
+]) {
+  test(`metadata ${name}`, async (t) => {
+    const { readVideoMetadata } = await import("../app/media-upload/metadata.js");
+    const outcomes = [first, second];
+    const videos = [];
+    const revoked = [];
+    const fixture = Buffer.from("000000106674797069736f6d00000000000000096d6f6f7600000000096d64617400", "hex");
+    const oldDocument = globalThis.document;
+    globalThis.document = {
+      body: { append(video) { video.mounted = true; } },
+      createElement() {
+        const video = {
+          readyState: 0, error: null, style: {},
+          setAttribute() {},
+          remove() { this.mounted = false; },
+          removeAttribute() { this.src = ""; },
+          addEventListener(event, listener) { this["on" + event] = listener; },
+          removeEventListener(event) { this["on" + event] = null; },
+          load() {
+            if (!this.src || !this.mounted) return;
+            const outcome = outcomes.shift();
+            queueMicrotask(() => {
+              if (outcome === "deadline") deadline();
+              else if (outcome === "ready") {
+                Object.assign(this, { readyState: 2, duration: 4, videoWidth: 360, videoHeight: 640 });
+                this.onloadedmetadata?.();
+              } else {
+                this.error = { code: outcome };
+                this.onerror?.();
+              }
+            });
+          },
+        };
+        videos.push(video);
+        return video;
+      },
+    };
+    t.after(() => { globalThis.document = oldDocument; });
+    let deadline;
+    t.mock.method(globalThis, "setTimeout", callback => { deadline = callback; });
+    const revoke = URL.revokeObjectURL.bind(URL);
+    t.mock.method(URL, "revokeObjectURL", url => { revoked.push(url); revoke(url); });
+    const reading = readVideoMetadata(new Blob([fixture]), { frame: true });
+    if (second === "ready") assert.deepEqual(await reading, { durationSeconds: 4, width: 360, height: 640 });
+    else await assert.rejects(reading, second === 4 ? /unsupported/ : second === "deadline" ? /timed out/ : /could not decode/);
+    assert.equal(videos.length, second === null ? 1 : 2);
+    assert.equal(new Set(revoked).size, videos.length);
+    assert.ok(videos.every(video => !video.mounted && video.onerror === null && video.onloadedmetadata === null));
+  });
+}
