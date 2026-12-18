@@ -253,7 +253,9 @@ for (const [name, first, second] of [
     const outcomes = [first, second];
     const videos = [];
     const revoked = [];
-    const fixture = Buffer.from("000000106674797069736f6d00000000000000096d6f6f7600000000096d64617400", "hex");
+    const header = Buffer.from("000000106674797069736f6d00000000000000096d6f6f7600000000096d64617400", "hex");
+    const extraBoxes = second === "ready" ? Array(4100).fill(Buffer.from("0000000866726565", "hex")) : [];
+    const fixture = Buffer.concat([header, ...extraBoxes]);
     const oldDocument = globalThis.document;
     globalThis.document = {
       body: { append(video) { video.mounted = true; } },
@@ -271,8 +273,13 @@ for (const [name, first, second] of [
             queueMicrotask(() => {
               if (outcome === "deadline") deadline();
               else if (outcome === "ready") {
-                Object.assign(this, { readyState: 2, duration: 4, videoWidth: 360, videoHeight: 640 });
+                Object.assign(this, { readyState: 1, duration: 4, videoWidth: 360, videoHeight: 640 });
                 this.onloadedmetadata?.();
+                queueMicrotask(() => {
+                  this.waitedForFrame = typeof this.onloadeddata === "function";
+                  this.readyState = 2;
+                  this.onloadeddata?.();
+                });
               } else {
                 this.error = { code: outcome };
                 this.onerror?.();
@@ -290,7 +297,11 @@ for (const [name, first, second] of [
     const revoke = URL.revokeObjectURL.bind(URL);
     t.mock.method(URL, "revokeObjectURL", url => { revoked.push(url); revoke(url); });
     const reading = readVideoMetadata(new Blob([fixture]), { frame: true });
-    if (second === "ready") assert.deepEqual(await reading, { durationSeconds: 4, width: 360, height: 640 });
+    if (second === "ready") {
+      assert.deepEqual(await reading, { durationSeconds: 4, width: 360, height: 640 });
+      assert.equal(videos.at(-1).waitedForFrame, true);
+      assert.equal(videos.at(-1).onloadeddata, null);
+    }
     else await assert.rejects(reading, second === 4 ? /unsupported/ : second === "deadline" ? /timed out/ : /could not decode/);
     assert.equal(videos.length, second === null ? 1 : 2);
     assert.equal(new Set(revoked).size, videos.length);

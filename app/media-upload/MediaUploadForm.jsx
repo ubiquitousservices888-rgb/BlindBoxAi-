@@ -21,7 +21,9 @@ function safeTitleFromFile(name) {
     .slice(0, 100) || "Collector research video";
 }
 
-function normalizeUploadError(error) {
+function normalizeUploadError(error, staging = false) {
+  if (staging && error?.name === "TimeoutError")
+    return "Research staging or verification timed out. Retry research staging only to check the existing upload.";
   const message = error instanceof Error ? error.message : "Upload failed.";
   if (/token has expired|ticket/i.test(message)) return "Upload authorization expired. Tap Upload & stage for research again.";
   if (error?.name === "TimeoutError" || /storage upload (timed out|aborted)/i.test(message)) return "Upload timed out. Keep this page open and retry once.";
@@ -178,7 +180,7 @@ export default function MediaUploadForm({disclosure}) {
       setStatus("complete");
     } catch (err) {
       setStatus("staging_failed");
-      setError(normalizeUploadError(err));
+      setError(normalizeUploadError(err, true));
     } finally {
       setBusy(false);
     }
@@ -235,7 +237,7 @@ export default function MediaUploadForm({disclosure}) {
       setStatus("complete");
     } catch (err) {
       setStatus(uploadedBlob?.url ? "staging_failed" : "failed");
-      setError(normalizeUploadError(err));
+      setError(normalizeUploadError(err, Boolean(uploadedBlob)));
     } finally {
       setBusy(false);
     }

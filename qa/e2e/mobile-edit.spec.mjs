@@ -288,6 +288,20 @@ for (const isMobile of [false, true]) {
           if (url.pathname.startsWith("/api/")) return route.abort();
           return route.continue();
         });
+        const simulateStageTimeout = isMobile && !fixture.error;
+        if (simulateStageTimeout) {
+          await page.addInitScript(() => {
+            const fetchOriginal = window.fetch.bind(window);
+            let timedOut = false;
+            window.fetch = (url, options) => {
+              if (url === "/api/owner/stage-review" && !timedOut) {
+                timedOut = true;
+                return Promise.reject(new DOMException("Fixture deadline", "TimeoutError"));
+              }
+              return fetchOriginal(url, options);
+            };
+          });
+        }
         await page.goto(origin + "/media-upload");
         await page.getByText("Reject optional analytics").click();
         await page.getByLabel("Video preparation").selectOption("finished");
@@ -300,6 +314,11 @@ for (const isMobile of [false, true]) {
           await expect(page.locator("form").getByRole("alert")).toHaveText(fixture.error);
           assert.equal(ticket, undefined);
         } else {
+          if (simulateStageTimeout) {
+            await expect(page.locator("form").getByRole("alert")).toContainText("Research staging or verification timed out.");
+            assert.deepEqual(calls, ["ticket", "put"]);
+            await page.getByRole("button", { name: "Retry research staging only" }).click();
+          }
           await expect(page.getByText("Ready for owner review.", { exact: true })).toBeVisible();
           assert.deepEqual(ticket, { path, sizeBytes: clip.length });
           assert.deepEqual(calls, ["ticket", "put", "stage"]);

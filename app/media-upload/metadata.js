@@ -7,7 +7,7 @@ async function checkMp4Container(file) {
   const deadline = Date.now() + INITIAL_LOAD_MS;
   let offset = 0;
   let hasBrand = false, hasMovie = false, hasMedia = false;
-  for (let boxes = 0; offset < file.size && boxes < 4096; boxes++) {
+  while (offset < file.size) {
     const remaining = deadline - Date.now();
     if (remaining <= 0) throw Error("Reading the local MP4 header timed out.");
     let timer;
@@ -34,7 +34,7 @@ async function checkMp4Container(file) {
     hasMedia ||= type === "mdat" && size > headerSize;
     offset += size;
   }
-  if (offset !== file.size || !hasBrand || !hasMovie || !hasMedia)
+  if (!hasBrand || !hasMovie || !hasMedia)
     throw Error("The MP4 container is incomplete or unsupported.");
 }
 
