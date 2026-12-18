@@ -11,14 +11,8 @@ import { assertYoutubeShortsMetadata } from "../../lib/review-shorts-eligibility
 const STORAGE_BROKER = "/api/media/free-upload-ticket";
 const MOBILE_UPLOAD_TIMEOUT_MS = 30 * 60 * 1000;
 const MAX_VIDEO_SIZE = 100 * 1024 * 1024;
-
-function safeName(name) {
-  const base = String(name || "review-video.mp4")
-    .replace(/[^a-zA-Z0-9._-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 80);
-  return base.toLowerCase().endsWith(".mp4") ? base : `${base}.mp4`;
-}
+const READBACK_MIN_TIMEOUT_MS = 120000;
+const READBACK_BYTES_PER_SECOND = 100000;
 
 function safeTitleFromFile(name) {
   return String(name || "Collector research video")
@@ -29,10 +23,12 @@ function safeTitleFromFile(name) {
     .slice(0, 100) || "Collector research video";
 }
 
-function normalizeUploadError(error) {
+function normalizeUploadError(error, staging = false) {
+  if (staging && error?.name === "TimeoutError")
+    return "Research staging or verification timed out. Retry research staging only to check the existing upload.";
   const message = error instanceof Error ? error.message : "Upload failed.";
   if (/token has expired|ticket/i.test(message)) return "Upload authorization expired. Tap Upload & stage for research again.";
-  if (/abort|timeout/i.test(message)) return "Upload timed out. Keep this page open and retry once.";
+  if (error?.name === "TimeoutError" || /storage upload (timed out|aborted)/i.test(message)) return "Upload timed out. Keep this page open and retry once.";
   return message;
 }
 
@@ -44,6 +40,7 @@ async function requestUploadTicket({ accessCode, path, sizeBytes }) {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ path, sizeBytes }),
+    signal: AbortSignal.timeout(30000),
     cache: "no-store",
   });
   const body = await response.json().catch(() => ({}));
@@ -73,17 +70,20 @@ function uploadToSignedUrl({ signedUrl, file, onProgress }) {
 
     const form = new FormData();
     form.append("cacheControl", "3600");
-    form.append("", file);
+    form.append("", file.slice(0, file.size, "video/mp4"), file.name);
     xhr.send(form);
   });
 }
 
 async function stageForResearch({ accessCode, blob, title, file, metadata, identity }) {
-  if (identity) {
-    const stored=await fetch(identity.url,{cache:"no-store",redirect:"error",credentials:"omit",
-      referrerPolicy:"no-referrer",signal:AbortSignal.timeout(120000)});
-    await verifyHostedEdit(stored,identity.hash,file.size);
-  }
+  // Allow large files to be verified over slower mobile links, with a
+  // deadline bounded by the upload size limit.
+  const readbackTimeout = Math.max(READBACK_MIN_TIMEOUT_MS, Math.ceil(1000 * file.size / READBACK_BYTES_PER_SECOND));
+  const stored = await fetch(identity.url, {
+    cache: "no-store", redirect: "error", credentials: "omit",
+    referrerPolicy: "no-referrer", signal: AbortSignal.timeout(readbackTimeout),
+  });
+  await verifyHostedEdit(stored, identity.hash, file.size);
   const response = await fetch("/api/owner/stage-review", {
     method: "POST",
     headers: {
@@ -98,6 +98,7 @@ async function stageForResearch({ accessCode, blob, title, file, metadata, ident
       width: metadata.width,
       height: metadata.height,
     }),
+    signal: AbortSignal.timeout(30000),
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body?.error || "Upload finished, but research staging failed.");
@@ -178,13 +179,13 @@ export default function MediaUploadForm({disclosure}) {
     setError("");
     try {
       const staged = await stageForResearch({ accessCode, ...stagingPayload });
-      if (editing) checkReceipt(staged,cut.identity,title);
+      checkReceipt(staged, stagingPayload.identity, stagingPayload.title);
       setStageResult(staged);
       setStagingPayload(null);
       setStatus("complete");
     } catch (err) {
       setStatus("staging_failed");
-      setError(normalizeUploadError(err));
+      setError(normalizeUploadError(err, true));
     } finally {
       setBusy(false);
     }
@@ -211,41 +212,37 @@ export default function MediaUploadForm({disclosure}) {
     let uploadedBlob = null;
 
     try {
-      const metadata = await readVideoMetadata(upload);
+      const metadata = await readVideoMetadata(upload, { frame: true });
       if (editing && Math.abs(metadata.durationSeconds-cut.seconds)>0.65) throw Error("Duration mismatch. Check the edit and retry.");
       assertYoutubeShortsMetadata(metadata);
       setStatus("authorizing");
-      const path = editing ? cut.identity.path : `media/review/${Date.now()}-${safeName(file.name)}`;
-      const ticket = await requestUploadTicket({ accessCode, path, sizeBytes: upload.size });
-      if (editing) {
-        const expected=cut.identity.url.replace("/object/public/","/object/upload/sign/");
-        const signed=new URL(ticket.signedUrl);
-        if (ticket.path!==path || ticket.publicUrl!==cut.identity.url || signed.origin+signed.pathname!==expected ||
-            signed.username || signed.password || signed.hash || signed.searchParams.size!==1 || !signed.searchParams.get("token"))
-          throw Error("Storage identity mismatch.");
-      }
+      const identity = editing ? cut.identity : await cutIdentity(upload, REVIEW_OBJECT_PREFIX);
+      const ticket = await requestUploadTicket({ accessCode, path: identity.path, sizeBytes: upload.size });
+      const expected = identity.url.replace("/object/public/", "/object/upload/sign/");
+      const signed = new URL(ticket.signedUrl);
+      if (ticket.path !== identity.path || ticket.publicUrl !== identity.url || signed.origin + signed.pathname !== expected ||
+          signed.username || signed.password || signed.hash || signed.searchParams.size !== 1 || !signed.searchParams.get("token"))
+        throw Error("Storage identity mismatch.");
 
       setStatus("uploading");
       const put = () => uploadToSignedUrl({ signedUrl: ticket.signedUrl, file: upload, onProgress: setProgress });
-      if (editing) await ensureEditedUpload({ url: cut.identity.url, put });
-      else await put();
+      await ensureEditedUpload({ url: identity.url, put });
 
-      if (!/^https:\/\//i.test(ticket.publicUrl)) throw new Error("Storage did not return a public HTTPS media URL.");
       const blob = { url: ticket.publicUrl, pathname: ticket.path };
       uploadedBlob = blob;
       setResult(blob);
 
-      const payload = { blob, title: repairedTitle, file: upload, metadata, identity:cut?.identity };
+      const payload = { blob, title: repairedTitle, file: upload, metadata, identity };
       setStagingPayload(payload);
       setStatus("staging");
       const staged = await stageForResearch({ accessCode, ...payload });
-      if (editing) checkReceipt(staged,cut.identity,title);
+      checkReceipt(staged, identity, repairedTitle);
       setStageResult(staged);
       setStagingPayload(null);
       setStatus("complete");
     } catch (err) {
       setStatus(uploadedBlob?.url ? "staging_failed" : "failed");
-      setError(normalizeUploadError(err));
+      setError(normalizeUploadError(err, Boolean(uploadedBlob)));
     } finally {
       setBusy(false);
     }
