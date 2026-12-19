@@ -60,18 +60,45 @@ async function verifyLanding(service) {
   const html = await response.text();
   assert.match(html, /Hair Salon/);
   assert.match(html, /As an eBay Partner, BlindBoxAI may earn a commission/);
+  assert.match(html, /Listing links unavailable until figure evidence is reviewed/);
+  assert.doesNotMatch(html, /href="[^"]*\/api\/out\/ebay/i);
+  console.log(`HAIR_SALON_UNREVIEWED_LINKS_BLOCKED:${service}`);
+}
+
+// Exercise a reviewed catalog entry separately, without assigning the
+// Hair Salon video or its real campaign to another series.
+async function verifyReviewedLanding(service) {
+  const path = "/series/hirono-mist-walker";
+  const campaign = "bb-rv-0123456789abcdef";
+  const url = new URL(path, "https://blindboxai.com");
+  url.search = new URLSearchParams({ campaign, source: service });
+  const { response, finalUrl } = await fetchApprovedPublicUrl(url, {
+    allowUrl: candidate => ["https://blindboxai.com", "https://www.blindboxai.com"].includes(candidate.origin)
+      && candidate.pathname.replace(/\/$/, "") === path && candidate.search === url.search,
+  });
+  const final = new URL(finalUrl);
+  assert.match(response.headers.get("content-type") || "", /text\/html/i);
+  const html = await response.text();
+  assert.match(html, /<h1\b[^>]*>[^]*?Hirono Mist-Walker Plush Pendant<\/h1>/i);
+  assert.match(html, /As an eBay Partner, BlindBoxAI may earn a commission/);
   // Parse server-rendered first-party redirect without requesting it: test
   // affiliate campaign retention without recording fake/automated clicks.
   const outboundHref = html.match(/href="([^"]*\/api\/out\/ebay\?[^"]+)"/)?.[1];
-  assert.ok(outboundHref, "The Hair Salon landing must expose an internal eBay affiliate CTA");
+  assert.ok(outboundHref, "The reviewed Hirono landing must expose an internal eBay affiliate CTA");
   const outbound = new URL(outboundHref.replaceAll("&amp;", "&"), final);
   assert.equal(outbound.origin, final.origin);
   assert.equal(outbound.pathname, "/api/out/ebay");
-  assert.equal(outbound.searchParams.get("campaign"), "bb-rv-3c9c9bb78c37ff6a");
+  assert.equal(outbound.searchParams.get("series"), "hirono-mist-walker");
+  assert.equal(outbound.searchParams.get("figure"), "The Wingless Follower");
+  assert.equal(outbound.searchParams.get("kind"), "active");
+  assert.equal(outbound.searchParams.get("campaign"), campaign);
   assert.equal(outbound.searchParams.get("source"), service);
-  console.log(`HAIR_SALON_LANDING_AND_EPN_LINK: VERIFIED_HTTP_200:${service}`);
+  console.log(`HIRONO_LANDING_AND_EPN_LINK: VERIFIED_HTTP_200:${service}`);
 }
 
 await verifyMedia();
-for (const service of ["youtube", "tiktok"]) await verifyLanding(service);
+for (const service of ["youtube", "tiktok"]) {
+  await verifyLanding(service);
+  await verifyReviewedLanding(service);
+}
 console.log("HAIR_SALON_PUBLIC_URLS: PASS (read-only, no affiliate clicks or publication)");

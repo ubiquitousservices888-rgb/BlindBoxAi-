@@ -45,7 +45,7 @@ test("owner dashboard includes the Supabase review queue", () => {
 });
 
 test("phone upload uses owner-authenticated signed storage then enters research staging", () => {
-  assert.match(uploadPage, /media\/review/);
+  assert.match(uploadPage, /requestUploadTicket\(\{[^}]*path: identity\.path/);
   assert.match(uploadPage, /free-upload-ticket/);
   assert.match(uploadPage, /signedUrl/);
   assert.match(uploadPage, /publicUrl/);

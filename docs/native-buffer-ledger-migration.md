@@ -1,6 +1,37 @@
-# Governed native Buffer schema candidate — NOT APPLIED
+# Governed native Buffer ledger rollout
 
-Authority: issue #343; PR #344 remains a draft. No production migration or permission to publish is granted here.
+Authority: issue #343; PR #344 merged at e5a1a34. No production migration or permission to publish is granted here.
+
+## Release identity
+
+The Supabase CLI generated version `20261215131615`. The reviewed payload is
+`supabase/governed/20261215131615_native_buffer_governed_ledger.sql`.
+The SQL is byte-identical to the combined test fixture below. Its original
+comment describes the fixture, not hosted migration status. Keep this release outside
+automatic discovery because hosted history differs from the local migration
+directory. Do not push unrelated historical migrations or apply this SQL twice.
+
+After the gates below pass, use the official Supabase MCP tool
+`apply_migration` once. Resolve `project_id` from the approved BlindBoxAI
+project and verify it against `lib/blindbox-supabase-boundary.mjs`. Pass
+`name` as `native_buffer_governed_ledger_20261215131615` and `query` as the
+entire UTF-8 release file at the merged SHA, including its trailing newline.
+Verify the SHA-256 below before submission. Do not interpolate or split SQL.
+Use `list_migrations` before and after and require precisely one new matching
+entry. Use read-only `execute_sql` to inspect `pg_roles`, `pg_auth_members`,
+`pg_class.relrowsecurity`, `pg_constraint`, `pg_policies`, `pg_trigger`
+and column grants against the reviewed schema. Require three NOLOGIN roles
+without RLS bypass or application-role membership, three RLS tables, nine policies and both
+immutability triggers. Check that shared credentials cannot mutate ledger
+rows or read capability hashes. Stop on any mismatch.
+The provider assigns its own
+history timestamp. Check both name and object inventory before applying.
+Record the provider version against this release in issue #343. Any existing
+matching entry, partial schema or uncertain result requires reconciliation
+before another write. Keep native delivery off during verification.
+The approved recovery plan preserves all claims, receipts and decisions.
+On failure stop writes, compare with the private baseline and correct forward
+through review. Restoration or destructive action requires separate approval.
 
 ## Canonical SQL and evidence
 
@@ -26,12 +57,15 @@ to the owner-authenticated `/api/owner/native-buffer-draft` endpoint. The
 endpoint requires production main. The existing runtime loads signed
 reviewer decisions and clearance, verifies the current queue row and media
 hash, rebuilds the attributed caption and binds the pinned Buffer destination.
-A verified receipt means a manual notification draft is awaiting owner
-review. Review commercial disclosures and audience in Buffer and release
+Require signed `saveToDraft: true`, `needsApproval: true` with
+`mode: 'addToQueue'` and `schedulingType: 'notification'`. These four fields
+must appear together. No scheduled time or existing draft ID is allowed.
+Only `needs_approval` on create and independent readback counts as pending
+review. A plain draft or rejection must never be resubmitted or published. Review commercial disclosures and audience in Buffer and release
 each destination independently. Use the provider draft ID for reconciliation
 after an ambiguous send. Preserve all claims and historical records.
 
-The draft PR retires the legacy owner dispatch, direct video and affiliate image CLI writes,
+The merged source retires the legacy owner dispatch, direct video and affiliate image CLI writes,
 video and affiliate image publishing jobs and legacy Edge publishing actions in source. Old
 deployments, old source checkouts with credentials, reruns of old Actions
 revisions and the hosted Edge Functions need separate operational retirement.
@@ -42,18 +76,40 @@ retirement handlers. Lock workflow reactivation, revoke old publishing
 credentials and verify hosted retirement and production alias revision. Source
 job guards alone cannot retire an existing deployment or historical run. Keep prior queue, feed and attribution evidence. Verify existing
 account permissions and native owner release without upgrading the plan.
-Production status remains unverified until the governed rollout. This draft
-branch has Vercel Git deployment disabled.
+Production status remains unverified until the governed rollout.
 
 Activation requires a separate Ed25519 operations signing authority.
 Configure its PEM public key as `BLINDBOX_NATIVE_RETIREMENT_PUBLIC_KEY`.
 `BLINDBOX_NATIVE_RETIREMENT_PROOF` is a JSON envelope with a JSON string
 `payload` and a base64url Ed25519 `signature` over its UTF-8 bytes. The
-payload has `version: 1`, the exact production Git `revision`,
+payload has `version: 2`, the exact production Git `revision`,
 `issuedAt` and `expiresAt` timestamps spanning at most 24 hours, and true
 evidence fields `legacyDeploymentsDrained`, `legacyCliCredentialsRevoked`,
 `legacyWorkflowWritesLocked`, `legacyEdgeWritesRetired` and
-`nativeAccountAndOwnerReleaseVerified`. Renew after repeating the operational
+`nativeAccountAndOwnerReleaseVerified`. Version 1 cannot enable delivery.
+
+Before signing, independently verify both pinned channels require approval,
+only the owner can approve, and the producer cannot schedule or publish.
+Bind these checks in the same signed payload as `bothChannelsRequireApproval`,
+`ownerOnlyApproval` and `producerCannotScheduleOrPublish`, each strictly true.
+Use the restricted producer credential to check both channels expose exactly
+`viewChannel` and `readUpdates`. If either policy is uncertain, stop.
+Compute `producerSha256` privately as lowercase SHA-256 hex over the UTF-8
+bytes of JavaScript `JSON.stringify` of the following array of exact values,
+in order, with no trimming or trailing newline. All names have prefix
+`BLINDBOX_NATIVE_`.
+
+1. `BUFFER_ORGANIZATION_ID`
+2. `YOUTUBE_ID`
+3. `TIKTOK_ID`
+4. `YOUTUBE_CHANNEL`
+5. `TIKTOK_PROFILE`
+6. `BUFFER_TOKEN`
+
+Include only the digest in the payload. Never log the array. Sign the
+completed payload in the isolated operations signer. Repeat verification
+and issue fresh proof on any credential or pin change.
+Renew after repeating the operational
 checks. The runtime also verifies disabled and quiescent legacy workflow
 state via `BLINDBOX_NATIVE_ACTIONS_READ_TOKEN`, including the old Blue diagnostic
 and the autonomous video and affiliate workflows. The fence compares production health to the

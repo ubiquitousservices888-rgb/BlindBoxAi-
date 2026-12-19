@@ -1,5 +1,6 @@
 "use client";
 
+import { epnFailureAdvice } from "../../../lib/epn-report-failure.mjs";
 import { useState } from "react";
 
 // Independent of Supabase telemetry and the owner earnings dashboard.
@@ -19,7 +20,7 @@ export default function EpnLiveCheck() {
     setReport(null);
     setError("");
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 20000);
+    const timeout = setTimeout(() => controller.abort(), 30000);
     try {
       const response = await fetch("/api/owner/epn-tdr", {
         method: "GET",
@@ -37,7 +38,8 @@ export default function EpnLiveCheck() {
         return;
       }
       if (response.status === 502) {
-        setError("Owner access passed, but the live eBay report could not be verified. Check the eBay Account SID and Reporting Auth Token privately.");
+        const failure = await response.json().catch(() => null);
+        setError("Owner access passed, but the live eBay report could not be verified. " + epnFailureAdvice(failure?.code));
         return;
       }
       if (!response.ok) {
@@ -85,7 +87,10 @@ export default function EpnLiveCheck() {
       {error ? <p role="alert" style={{ color: "#b91c1c", fontWeight: 700, overflowWrap: "anywhere" }}>{error}</p> : null}
       {report ? <div role="status" style={{ marginTop: 16, overflowWrap: "anywhere" }}>
         <p><strong>Authenticated eBay transaction-detail report received.</strong></p>
+        {["CSV", "JSON"].includes(report.reportFormat) && <p>Verified report format: {report.reportFormat}</p>}
         <p>Report period: {report.startDate} through {report.endDate}</p>
+        <p>Matched clicks: {blocked ? "Withheld" : report.matchedClicks ?? "Unavailable"}</p>
+        <p>Distinct orders with approved commissions: {blocked ? "Withheld" : report.confirmedCommissionOrders ?? "Unavailable"}</p>
         <p>Approved BlindBoxAI transactions: {report.matchedApprovedTransactions ?? "Unavailable"}</p>
         <p>Pending rows: {report.pendingRows ?? "Unavailable"}</p>
         <p>Reversed rows: {report.reversedRows ?? "Unavailable"}</p>
@@ -96,6 +101,7 @@ export default function EpnLiveCheck() {
           ? "The report contains pending, reversed or conflicting data requiring reconciliation. Do not treat these figures as final revenue."
           : "This is a rolling report window, not a lifetime revenue or payout confirmation."}</p>
         <p>Stored: No. Payout verified: No.</p>
+        <p>Payment settlement, cash received and net profit each require separate evidence.</p>
       </div> : null}
     </section>
   );

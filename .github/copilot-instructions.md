@@ -12,7 +12,7 @@ This file is a short entry point, **not** a replacement for [AGENTS.md](../AGENT
 ## Owner authority and security
 
 - **Never merge, deploy, schedule/publish content, send outreach, spend money, delete branches/records, or modify credentials without explicit owner authorization.** A successful CI run is not that authorization.
-- Preserve Yellow upload/review and Blue exact-video owner approval, including explicit YouTube audience choice, for the canonical YouTube/TikTok video path. Do not silently add X or LinkedIn as canonical targets.
+- The old Blue instructions are superseded. Preserve Yellow upload/review, immutable media and destination binding, independent clearance and explicit YouTube audience choice. Require owner approval of the exact video in native Buffer for each YouTube or TikTok destination. Do not silently add X or LinkedIn as canonical targets. Never revive the retired publisher or treat a draft as approval.
 - The repository is public: never commit or echo secrets, tokens, private raw conversation records, private owner photos, or other unpublished originals. Never use real environment values as fixtures.
 - For owner-supplied collectible examples, use redacted or synthetic example identifiers in public UI and tests. Obtain separate permission before publishing real photos.
 
@@ -33,5 +33,5 @@ This file is a short entry point, **not** a replacement for [AGENTS.md](../AGENT
 ## Validation and handoff
 
 - Run focused tests first; examples: `npm run price:test`, `npm run owner:test`, `npm run release:test`, and `npm run docs:state-check` for protected topology changes. Then check the full release gate as appropriate.
-- For PR handoffs, give the exact branch, commit SHA, diff, test command and complete output, CI run URL, unresolved blockers, and precise owner action. A PR may be `PR OPEN` while CI, merge, production, playback, and revenue remain unverified.
+- For PR handoffs, give the exact branch, commit SHA, diff summary, test commands, sanitized outcomes, evidence IDs, CI run URL, unresolved blockers and precise owner action. Keep complete raw output in access-controlled storage for authorized reviewers. A PR may be `PR OPEN` while CI, merge, production, playback, and revenue remain unverified.
 - Request an independent review for protected paths. Keep Copilot output as draft work until it passes verification and the owner explicitly approves the protected action.

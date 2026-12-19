@@ -1,6 +1,5 @@
-import { NextResponse } from "next/server";
-import { assertOwnerCode } from "../../../../lib/evidence";
-import { inspectEpnTdr } from "../../../../lib/epn-tdr-api.mjs";
+import { assertOwnerCode } from "../../../../lib/evidence.js";
+import { inspectEpnTdr, epnFailureCode } from "../../../../lib/epn-tdr-api.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,7 +10,7 @@ const PRIVATE_HEADERS = {
 };
 
 function reply(body, status) {
-  return NextResponse.json(body, { status, headers: PRIVATE_HEADERS });
+  return Response.json(body, { status, headers: PRIVATE_HEADERS });
 }
 
 // Owner-only live view: never writes reports, conversion evidence, EPN clicks
@@ -32,7 +31,7 @@ export async function GET(request) {
       authToken: process.env.EPN_REPORTING_ACCESS_TOKEN,
     });
     return reply(report, 200);
-  } catch {
-    return reply({ error: "EPN transaction report could not be independently verified" }, 502);
+  } catch (error) {
+    return reply({ code: epnFailureCode(error), error: "EPN transaction report could not be independently verified" }, 502);
   }
 }

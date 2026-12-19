@@ -7,8 +7,8 @@ const serviceId = 'UC' + 'X'.repeat(22);
 const externalLink = 'https://tiktok.com/@approved.test';
 const options = { token: 'test-only', organizationId: org, youtube: { id: yt, serviceId }, tiktok: { id: tt, externalLink } };
 const channels = [
-  { id: yt, service: 'youtube', serviceId, isLocked: false, isDisconnected: false },
-  { id: tt, service: 'tiktok', externalLink, isLocked: false, isDisconnected: false },
+  { id: yt, service: 'youtube', serviceId, isLocked: false, isDisconnected: false, allowedActions: ['viewChannel','readUpdates'] },
+  { id: tt, service: 'tiktok', externalLink, isLocked: false, isDisconnected: false, allowedActions: ['viewChannel','readUpdates'] },
 ];
 function fixture({ organizations = [{ id: org }], records = channels, errors, status = 200 } = {}) {
   const calls = [];
@@ -21,7 +21,7 @@ function fixture({ organizations = [{ id: org }], records = channels, errors, st
     assert.equal(request.redirect, 'error');
     assert.equal(request.headers.Authorization, 'Bearer test-only');
     const organizationsQuery = 'query Organizations { account { organizations { id } } }';
-    const channelsQuery = 'query Channels($organizationId: OrganizationId!) { channels(input: { organizationId: $organizationId, filter: { isLocked: false } }) { id service serviceId externalLink isLocked isDisconnected } }';
+    const channelsQuery = 'query Channels($organizationId: OrganizationId!) { channels(input: { organizationId: $organizationId, filter: { isLocked: false } }) { id service serviceId externalLink allowedActions isLocked isDisconnected } }';
     assert.ok([organizationsQuery, channelsQuery].includes(body.query), 'unexpected Buffer operation');
     assert.deepEqual(body.variables, body.query === organizationsQuery ? {} : { organizationId: org });
     return new Response(JSON.stringify({ data: body.query === organizationsQuery ? { account: { organizations } } : { channels: records }, ...(errors ? { errors } : {}) }), { status });
@@ -54,6 +54,16 @@ test('rejects duplicates, wrong platform or identity, locked/disconnected and mi
     const patches = [{ service: 'facebook' }, identityMismatch, { isLocked: true }, { isDisconnected: true }, { isLocked: undefined }, { isDisconnected: undefined }];
     for (const records of [[], [channel, channel], ...patches.map(patch => [{ ...channel, ...patch }])]) {
       await assert.rejects(fixture({ records }).verify({ destination: channel.id, channelId: channel.id }));
+    }
+  }
+});
+
+test('producer requires exactly the two read actions on both pinned channels', async () => {
+  for (const id of [yt, tt]) {
+    for (const allowedActions of [undefined, [], ['viewChannel'], ['readUpdates'], ['readUpdates', 'scheduleUpdates'], ...['scheduleUpdates', 'approvePosts',
+      'manageChannelSettings', 'viewDms', 'viewInsights', 'viewPublish', 'viewUpdates', 'viewComments', 'viewCapabilities', 'futurePermission'].map(action => ['viewChannel', 'readUpdates', action])]) {
+      const records = channels.map(row => row.id === id ? { ...row, allowedActions } : row);
+      await assert.rejects(fixture({ records }).verify({ destination: yt, channelId: yt }), /producer/);
     }
   }
 });

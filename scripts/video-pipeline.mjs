@@ -16,6 +16,21 @@ if (command === "validate") {
   const products = read(dataFile).products ?? [];
   for (const product of products) validateVerifiedProduct(product);
   console.log(`Validated ${products.length} verified video product(s).`);
+} else if (command === "stage-field-notes") {
+  const { stageFieldNotes } = await import("../lib/field-notes-staging.mjs");
+  const input = arg("input");
+  if (!input || input.startsWith("--")) throw Error("Usage: stage-field-notes --input <review.mp4>");
+  const result = await stageFieldNotes(fs.readFileSync(input), process.env.EVIDENCE_UPLOAD_CODE);
+  if (process.stdout.isTTY && !process.env.CI) console.log("Review run", result.run);
+  console.log("FIELD_NOTES_REVIEW_QUEUE: STAGED_UNAPPROVED");
+} else if (command === "field-notes") {
+  if (process.argv.includes("--shipping")) {
+    const { renderShipping } = await import("../lib/field-notes-shipping.mjs");
+    await renderShipping(arg("output"));
+  } else {
+    const { renderNotes } = await import("../lib/field-notes.mjs");
+    await renderNotes(arg("model"), arg("output"));
+  }
 } else if (command === "daily") {
   if (process.env.ALLOW_MANUAL_VIDEO_RENDER !== "true") {
     throw new Error("Video rendering is paused. Set ALLOW_MANUAL_VIDEO_RENDER=true only for an owner-reviewed manual run.");

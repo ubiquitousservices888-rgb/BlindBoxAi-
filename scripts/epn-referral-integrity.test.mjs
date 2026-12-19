@@ -11,7 +11,7 @@ const SERIES = {
   slug: "labubu-the-monsters-hair-salon",
   name: "THE MONSTERS Hair Salon",
   brand: "POP MART",
-  figures: [{ name: "Blow Dry" }],
+  figures: [{ name: "Blow Dry", needsReview: false }],
 };
 const base = "https://blindboxai.com/api/out/ebay?series=labubu-the-monsters-hair-salon&figure=Blow%20Dry&kind=active&placement=series_table&campaign=yt-fake-check&source=youtube";
 const getSeriesFn = (slug) => slug === SERIES.slug ? SERIES : null;
@@ -34,6 +34,27 @@ test("missing and malformed EPN campaign settings cannot silently redirect as un
     assert.equal(result.status, 503);
     assert.equal(result.target, null);
     assert.equal(result.reason, "epn-tracking-unavailable");
+  }
+});
+
+test("missing explicit figure-review evidence cannot create an affiliate redirect", () => {
+  const saved = process.env.NEXT_PUBLIC_EPN_CAMPID;
+  process.env.NEXT_PUBLIC_EPN_CAMPID = "5339171775";
+  try {
+    for (const needsReview of [undefined, null, true, "false"]) {
+      const result = resolveReadonlyEbayOutboundTarget({
+        requestUrl: base,
+        getSeriesFn: (slug) => slug === SERIES.slug
+          ? { ...SERIES, figures: [{ name: "Blow Dry", needsReview }] }
+          : null,
+      });
+      assert.equal(result.status, 409);
+      assert.equal(result.target, null);
+      assert.equal(result.reason, "figure-needs-review");
+    }
+  } finally {
+    if (saved === undefined) delete process.env.NEXT_PUBLIC_EPN_CAMPID;
+    else process.env.NEXT_PUBLIC_EPN_CAMPID = saved;
   }
 });
 

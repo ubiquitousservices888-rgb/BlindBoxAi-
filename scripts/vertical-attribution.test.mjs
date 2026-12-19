@@ -77,7 +77,7 @@ test("eBay route preserves closed vertical attribution while broader landing sou
     slug: "topps-chrome-1993",
     brand: "Topps",
     name: "Chrome 1993",
-    figures: [{ name: "Michael Jordan #1" }],
+    figures: [{ name: "Michael Jordan #1", needsReview: false }],
   };
   const getSeriesFn = (slug) => slug === series.slug ? series : null;
   const base = "https://blindboxai.com/api/out/ebay?series=topps-chrome-1993&figure=Michael%20Jordan%20%231&kind=sold&placement=series_table&vertical=sc&itemSlug=michael-jordan-1";
