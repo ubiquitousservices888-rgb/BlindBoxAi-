@@ -20,18 +20,24 @@ const LIVE_AFFILIATE_PATH = "/api/out/ebay-live";
 
 export function browserRequestAllowed(raw, method, policy) {
   try {
-    const url = new URL(raw)
-    if (url.username || url.password || url.port) return false
-    if (url.origin !== new URL(policy.site).origin) return false
-    if (method !== "GET" && method !== "HEAD") return false
-    if (url.pathname.startsWith("/api/")) return false
-    if (url.pathname === "/api") return false
-    if (url.pathname.startsWith("/owner")) return false
-    if (url.pathname.startsWith("/admin")) return false
-    if (url.pathname.startsWith("/auth")) return false
-    return true
+    if (method !== "GET" && method !== "HEAD") return false;
+    const u = new URL(raw);
+    if (u.origin !== "https://www.blindboxai.com") return false;
+    if (u.origin !== new URL(policy.site).origin) return false;
+    if (u.username || u.password || u.port) return false;
+    if (u.search || u.hash) return false;
+    if (raw !== u.origin + u.pathname) return false;
+    if ([...u.pathname].some(c => !"abcdefghijklmnopqrstuvwxyz0123456789_-/".includes(c))) return false;
+    if (/^\/(?:api|owner|admin|auth|account|checkout|login|dashboard)/i.test(u.pathname)) return false;
+    const scope = policy.auditScope;
+    return scope.routes.includes(u.pathname) ||
+      scope.discoverPrefixes.some(prefix =>
+        ["/series/", "/tools/buy-or-pass/", "/price/"].includes(prefix) &&
+        u.pathname.startsWith(prefix) &&
+        u.pathname.length > prefix.length
+      );
   } catch {
-    return false
+    return false;
   }
 }
 
@@ -295,7 +301,7 @@ export async function resolveAffiliateHref(
 
 function routeIsDiscoverable(url, policy) {
   const parsed = new URL(url);
-  if (parsed.origin !== new URL(policy.site).origin) return false;
+  if (!browserRequestAllowed(url, "GET", policy)) return false;
   return policy.auditScope.discoverPrefixes.some((prefix) => parsed.pathname.startsWith(prefix));
 }
 
@@ -343,7 +349,7 @@ async function auditPage(page, url, policy, deadline) {
     return {
       url,
       status,
-      ok: status !== null && status >= 200 && status < 400,
+      ok: status !== null && status >= 200 && status < 300,
       title,
       sameOriginLinks: [...new Set(sameOrigin)],
       affiliateLinks: affiliates,
@@ -406,11 +412,13 @@ export async function runReadOnlyAudit({ env = process.env } = {}) {
     let blockedWriteRequests = 0;
 
     await context.route("**/*", async (route) => {
-      if (!browserRequestAllowed(
-        route.request().url(),
-        route.request().method(),
-        policy
-      )) {
+      if (!route.request().isNavigationRequest() ||
+          route.request().resourceType() !== "document" ||
+          !browserRequestAllowed(
+            route.request().url(),
+            route.request().method(),
+            policy
+          )) {
         blockedWriteRequests += 1;
         await route.abort("blockedbyclient");
         return;
