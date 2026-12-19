@@ -58,3 +58,38 @@ test("private reporting page does not enter optional analytics pipeline", () => 
   assert.match(consent, /owner-dashboard\/epn-check/);
   assert.match(analytics, /startsWith\("\/owner-dashboard\/epn-check"\)/);
 });
+
+test("private route keeps owner authentication separate from a provider 401 and never returns provider text", async t => {
+  const { GET } = await import("../app/api/owner/epn-tdr/route.js");
+  const env = { OWNER_CONTROL_CODE:"fixture-owner", EPN_ACCOUNT_SID:"testSID",
+    EPN_REPORTING_ACCESS_TOKEN:"fixture-reporting", EPN_REPORTING_CURRENCY:"USD" };
+  const before = new Map(Object.keys(env).map(key => [key, process.env[key]]));
+  t.after(() => {
+    for (const [key, value] of before) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  Object.assign(process.env, env);
+  const upstream = t.mock.method(globalThis, "fetch", async () =>
+    new Response("private upstream detail", { status:401 }));
+  const read = code => GET(new Request("https://example.test/api/owner/epn-tdr",
+    { headers:{ Authorization:"Bearer " + code } }));
+  const denied = await read("wrong");
+  assert.equal(denied.status, 401);
+  assert.deepEqual(await denied.json(), { error:"Unauthorized" });
+  assert.equal(upstream.mock.callCount(), 0);
+  const result = await read(env.OWNER_CONTROL_CODE);
+  assert.equal(result.status, 502);
+  assert.match(result.headers.get("cache-control"), /private, no-store/);
+  assert.deepEqual(await result.json(), { code:"AUTH", error:"EPN transaction report could not be independently verified" });
+  assert.equal(upstream.mock.callCount(), 1);
+  upstream.mock.mockImplementation(async () => new Response("EpnTransactionId,Earnings,CustomId,Status\n",
+    { headers:{ "content-type":"text/csv" } }));
+  const empty = await read(env.OWNER_CONTROL_CODE);
+  assert.equal(empty.status, 200);
+  const report = await empty.json();
+  assert.equal(report.rowsParsed, 0);
+  assert.equal(report.persisted, false);
+  assert.equal(report.verifiedProviderPayout, false);
+});

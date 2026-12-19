@@ -330,3 +330,142 @@ test("data freshness comes from dated provider activity rather than import time"
   assert.equal(report.dataThrough, "2026-09-20");
   assert.equal(report.importedAt, "2026-10-23T13:00:00.000Z");
 });
+
+test("valid empty EPN transaction details report zero without creating revenue evidence", () => {
+  const header = "Transaction ID,Day,Clicks,Earnings (USD)";
+  for (const csv of [header, `\uFEFF${header}\r\nTotal,,0,$0\r\n`]) {
+    assert.throws(() => parseEpnReportCsv(csv), /requires transaction data rows/);
+    const report = parseEpnReportCsv(csv, { allowEmptyDiagnostic: true });
+    assert.equal(report.reportType, "transaction_detail");
+    for (const key of ["rowsParsed", "orders", "earnings", "networkClicks", "providerTransactionsParsed"]) {
+      assert.equal(report[key], 0, key);
+    }
+    assert.deepEqual(report.evidence, []);
+    assert.deepEqual(report.daily, []);
+  }
+});
+
+test("empty detail handling rejects malformed, summary, non-USD and invalid financial data", () => {
+  for (const [csv, expected] of [
+    ["", /header row/],
+    ["Transaction ID,Day", /Earnings or Commission/],
+    ["Day,Clicks,Earnings\n", /transaction IDs/],
+    ["Transaction ID,Day,Earnings (EUR)\n", /USD/],
+    ['Transaction ID,Earnings"', /malformed quoted field/],
+    ["Transaction ID,Day,Earnings\ntx-a,2026-12-11,invalid", /no usable USD/],
+  ]) {
+    assert.throws(() => parseEpnReportCsv(csv), expected);
+  }
+});
+
+test("EPN amounts reject malformed currency placement and grouping without inflating revenue", () => {
+  const header = "Status,Custom ID,Transaction ID,Earnings";
+  for (const bad of ["1$25", "$$5", "USD 5 USD", "1 USD 25", "2,50", "1,2.5", "0x10", "1e3", "€5"]) {
+    const report = parseEpnReportCsv([header, "Approved,bb-rv-a,good,$5", 'Approved,bb-rv-a,bad,"' + bad + '"'].join("\n"));
+    assert.equal(report.earnings, 5, bad);
+    assert.equal(report.invalidFinancialRows, 1, bad);
+    assert.equal(report.reconciliationRequired, true, bad);
+  }
+});
+
+test("EPN amounts preserve valid US currency and accounting notation", () => {
+  const report = parseEpnReportCsv([
+    "Status,Custom ID,Transaction ID,Earnings",
+    'Approved,bb-rv-a,t1,"$1,250.00"',
+    "Approved,bb-rv-a,t2,USD 4.50",
+    "Approved,bb-rv-a,t3,1.50 USD",
+    "Reversed,bb-rv-a,t4,(2.50 USD)",
+    "Reversed,bb-rv-a,t5,-$3.50",
+  ].join("\n"));
+  assert.equal(report.earnings, 1256);
+  assert.equal(report.buckets.reversed.networkReportedCommissions, -6);
+});
+
+test("EPN missing transaction identity requires reconciliation, not invented evidence", () => {
+  const report = parseEpnReportCsv("Status,Custom ID,Transaction ID,Earnings\nApproved,bb-rv-a,,$5\nApproved,bb-rv-a,t1,$3");
+  assert.equal(report.earnings, 3);
+  assert.equal(report.evidence.length, 1);
+  assert.equal(report.detailRowsWithoutTransactionId, 1);
+  assert.equal(report.reconciliationRequired, true);
+  assert.match(report.warning, /lack a transaction ID/);
+});
+
+test("EPN summary-only rows require reconciliation without inventing revenue", () => {
+  const report = parseEpnReportCsv("Status,Custom ID,Clicks,Earnings\nApproved,bb-rv-a,7,$5");
+  assert.equal(report.reconciliationRequired, true);
+  assert.equal(report.earnings, 0);
+  assert.equal(report.evidence.length, 0);
+});
+test("EPN standalone trailing export timestamp is not a financial row", () => {
+  const clean = "Status,Custom ID,Transaction ID,Earnings\nApproved,bb-rv-a,t1,$5";
+  const report = parseEpnReportCsv(clean + "\nReport generated at 00:00 UTC");
+  assert.equal(report.reconciliationRequired, false);
+  assert.equal(report.invalidFinancialRows, 0);
+  assert.equal(report.earnings, 5);
+});
+test("EPN unknown, nontrailing or data-shaped notes are not silently discarded", () => {
+  const clean = "Status,Custom ID,Transaction ID,Earnings\nApproved,bb-rv-a,t1,$5";
+  for (const suffix of ["\nReport generated at 00:00 UTC,bb-rv-a,t2,bad", "\nUnknown note", "\nApproved,bb-rv-a,t2,1$25", "\nReport generated at 00:00 UTC\nApproved,bb-rv-a,t2,$2"]) {
+    const report = parseEpnReportCsv(clean + suffix);
+    assert.equal(report.reconciliationRequired, true);
+    assert.equal(report.invalidFinancialRows, 1);
+  }
+});
+
+test("malformed CSV quoting rejects the whole report before emitting financial evidence", () => {
+  const header = "Status,Custom ID,Transaction ID,Earnings";
+  for (const row of [
+    'Approved,bb-rv-a,tx-a,1"2"5',
+    'Approved,bb-rv-a,t"x"-a,$5',
+    'Approved,bb-rv-a,"tx-a"suffix,$5',
+    'Approved,bb-rv-a,tx-a,"5"0',
+    'Approved,bb-rv-a,tx-a,"5" ',
+    'Approved,bb-rv-a,tx-a,"5',
+    'Approved,bb-rv-a,tx-a,  "5"',
+  ]) {
+    assert.throws(() => parseEpnReportCsv([header, "Approved,bb-rv-a,good,$3", row].join("\r\n")), /malformed quoted field/, row);
+  }
+});
+
+test("CSV preserves legal quoting, escaped quotes, CRLF, and multiline fields", () => {
+  const report = parseEpnReportCsv([
+    '"Status","Custom ID","Transaction ID","Earnings","Notes"',
+    'Approved,bb-rv-a,"tx-a","$1,250.00","line one\r\nline ""two"", comma"',
+    'Approved,bb-rv-a,"tx-b","$5",""',
+  ].join("\r\n"));
+  assert.equal(report.earnings, 1255);
+  assert.equal(report.reconciliationRequired, false);
+  assert.deepEqual(report.evidence.map(item => item.providerEvidenceId), ["tx-a", "tx-b"]);
+});
+
+test("EPN malformed click or order counts require reconciliation and withhold affected transactions", () => {
+  const header = "Status,Custom ID,Transaction ID,Day,Clicks,Orders,Earnings";
+  for (const [clicks, orders] of [['"1,2"', "1"], ["1", '"2,50"'], ["$3", "1"], ["1.5", "1"], ["1", "9007199254740992"]]) {
+    const report = parseEpnReportCsv([
+      header,
+      "Approved,bb-rv-a,good,2026-12-12,4,1,$2",
+      "Approved,bb-rv-a,bad,2026-12-12,2,1,$3",
+      "Approved,bb-rv-a,bad,2026-12-12," + clicks + "," + orders + ",$5",
+    ].join("\n"));
+    assert.equal(report.reconciliationRequired, true);
+    assert.equal(report.invalidFinancialRows, 1);
+    assert.equal(report.earnings, 2);
+    assert.equal(report.epc, null);
+    assert.equal(report.daily[0].epc, null);
+    assert.deepEqual(report.evidence.map(item => item.providerEvidenceId), ["good"]);
+    assert.match(report.warning, /Invalid click or order counts/);
+  }
+});
+
+test("EPN valid grouped integer counts and blank counts retain their meaning", () => {
+  const report = parseEpnReportCsv([
+    "Status,Custom ID,Transaction ID,Clicks,Orders,Earnings",
+    'Approved,bb-rv-a,t1,"1,250",1,$5',
+    "Approved,bb-rv-a,t2,,1.0,$5",
+  ].join("\n"));
+  assert.equal(report.reconciliationRequired, false);
+  assert.equal(report.networkClicks, 1250);
+  assert.equal(report.orders, 2);
+  assert.equal(report.earnings, 10);
+  assert.equal(report.epc, 0.008);
+});

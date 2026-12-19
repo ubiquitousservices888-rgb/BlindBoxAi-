@@ -4,7 +4,7 @@ import test from "node:test";
 
 // Every *.test.mjs file under scripts/ must be reachable from the npm scripts that the
 // release gate "Test" job runs. A test file that nothing runs protects nothing.
-const ROOTS = ["qa:boundaries", "qa:unit", "qa:integration", "validate"];
+const ROOTS = ["qa:boundaries", "qa:unit", "qa:postgres", "qa:integration", "validate"];
 
 function reachableScriptText(scripts) {
   const seen = new Set();

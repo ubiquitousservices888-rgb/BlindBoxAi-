@@ -86,6 +86,7 @@ jobs:
           NODE
 
   publish-after-owner-approval:
+    if: ${{ false }} # Legacy video publishing retired.
     name: Owner watched → Buffer + homepage feed
     needs: validate-review-upload
     runs-on: ubuntu-latest

@@ -41,6 +41,7 @@ concurrency:
 
 jobs:
   publish-approved:
+    if: ${{ false }} # Legacy video publishing retired.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:

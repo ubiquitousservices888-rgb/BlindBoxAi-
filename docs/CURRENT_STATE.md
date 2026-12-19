@@ -1,5 +1,39 @@
 # BlindBoxAI Current State
 
+## Reseller Pro code deployed; paid checkout remains disabled
+
+The Pro implementation is the single subscription path:
+`/pro/account` → owner-identity-checked `/api/pro/checkout` → hosted Stripe
+Checkout → signed `/api/pro/webhook` → private `pro_*` ledger and current-provider
+entitlement checks → saved scenarios/CSV and customer portal cancellation. It
+reuses the existing live BlindBoxAI Pro USD $9.99/month price and the current
+Supabase/Vercel infrastructure. The free waitlist and calculator remain independent.
+
+This supersedes the missing-implementation diagnosis in test-only draft PR #298
+at source level only; its four safety tests are included in this change. The
+older `$9/month` alpha pricing hypothesis is superseded by the observed existing
+Stripe catalog price. No other project's products, webhooks or billing settings
+are changed. `docs/reseller-pro-stripe.md` is the specialist authority for this
+path and records the remaining credentials, account email, tax review and exact
+launch switches. On November 16 the owner explicitly chose live preparation,
+superseding the earlier request to connect a sandbox for this release. This does
+not establish paid fulfillment or revenue.
+
+November 16 preparation snapshot: Vercel production deployment
+`dpl_4ad77FgUoLjZDgjQcVXN2Y1tSRVJ` serves tested revision
+`3e55a785a20271eca1aa2adb3412f0490abc468f`; the public health endpoint returned
+HTTP 200 with that exact revision. The additive Pro migration is applied as
+`20261116042308`, with RLS and server-only table/function privileges verified.
+One live Pro portal and one Pro webhook were created; the webhook is disabled
+pending launch readiness. Its signing secret is stored as a sensitive production
+variable, never in source. Existing receivers, prices and infrastructure remain.
+`PRO_PAYMENTS_ENABLED=false` and `PRO_AUTH_EMAIL_READY=false`. The restricted
+server Stripe key, actual account-email delivery, tax treatment and legacy
+receiver ownership/filter checks still block accepting payments. New environment
+settings require a later deployment before runtime use. No customer, subscription,
+paid event, sandbox charge or revenue is verified by this snapshot. All existing
+affiliate and publishing priorities/gates still apply.
+
 **Purpose:** prevent state/documentation divergence by giving humans and agents one canonical orientation point.
 
 **Last reconciled:** 2026-11-15 (video-receipt diagnostic section only; older system sections retain their stated historical baselines)
@@ -21,11 +55,24 @@ Do not use an old branch as evidence of current behavior.
 
 ## Canonical owner-reviewed video path
 
-The current Supabase review-queue publisher is:
+Merged PR #344 (e5a1a34) contains the source cutover to native Buffer. The production
+change remains pending separate authorization, deployment and verification.
+The dashboard requests a YouTube or TikTok draft using an exact review run.
+The server loads signed clearance, current queue identity and the canonical
+tracked caption, verifies the media and destination, and acquires a durable
+claim before creating an unscheduled Buffer draft. The owner reviews and
+releases each destination in Buffer. Drafts and reconciliation requests carry
+no public playback or publication credit.
+
+Read [the native Buffer cutover runbook](native-buffer-ledger-migration.md)
+for the fail-closed activation gates. The following legacy inventory records
+the pre-cutover production topology and retained historical evidence.
+
+The pre-cutover Supabase review-queue publisher on production main was configured through
 
 `.github/workflows/publish-approved-reviews.yml`
 
-Current invariants:
+Legacy publisher configuration and receipt safeguards:
 
 - trigger: `workflow_dispatch` only;
 - default mode: `dry_run: true`;
@@ -45,29 +92,29 @@ Current invariants:
 - The canonical queue runner checkpoints accepted Buffer IDs with the owner-gated, lease-fenced `record_submission` action before waiting for public proof. This does not populate `public_urls` or mark a channel published. A subsequent run uses that ID directly and cannot create a replacement while reconciling it. `record_channel` rejects conflicting submission IDs and still requires independent public proof in the runner.
 - `probePublicPostHttp` requires an unauthenticated HTTP 200 HTML response plus the exact YouTube/TikTok media ID and available player metadata; private, missing, consent, challenge, redirect, oversized and stalled responses fail closed before `record_channel`. Markup changes require reconciliation, never automatic republishing. This establishes public metadata availability, not byte identity or completed playback.
 
-This is the canonical publisher for an owner-reviewed queue item. Merged PR #256 implements Blue as owner-authenticated approval plus exact-run dispatch for YouTube and TikTok. The existing `social-production` environment gate remains, with automatic approval scoped to the run initiated by that Blue action. Buffer identity, exact content, the owner's audience decision, affiliate attribution and public provider URLs must still be verified. **No public video publication or affiliate revenue is established by this code merge.** The longer-term immutable manifest and daily publication cap are not implemented.
+Before the native Buffer source cutover, this was the canonical workflow for an owner-reviewed queue item. Merged PR #256 implements Blue as owner-authenticated approval plus exact-run dispatch for YouTube and TikTok. The existing `social-production` environment gate remains, with automatic approval scoped to the run initiated by that Blue action. Buffer identity, exact content, the owner's audience decision, affiliate attribution and public provider URLs must still be verified. **No public video publication or affiliate revenue is established by this code merge.** The longer-term immutable manifest and daily publication cap are not implemented.
 
-`docs/public-video-url-receipts.md` describes the read-only historical reconciliation diagnostic. Its exact-ID snapshot does not establish publication: the October 25 database audit found ten historical rows labelled published with empty `public_urls`, including three without provider post IDs. The diagnostic cannot publish, backfill a database, or guess a URL. Historical availability and attribution remain **UNVERIFIED** until actual provider and public metadata evidence passes. The September planning attachment is historical; it does not replace the current Blue per-video model or establish an implemented daily cap.
+`docs/public-video-url-receipts.md` describes the read-only historical reconciliation diagnostic. Its exact-ID snapshot does not establish publication: the October 25 database audit found ten historical rows labelled published with empty `public_urls`, including three without provider post IDs. The diagnostic cannot publish, backfill a database, or guess a URL. Historical availability and attribution remain **UNVERIFIED** until actual provider and public metadata evidence passes. The September planning attachment is historical; it does not alter the historical Blue per-video model or establish an implemented daily cap.
 
 The October 26 inventory recovered the six missing provider IDs from `published_collectible_videos` using exact research-run and approved-source equality. Diagnostic `40327425667` verified all twenty exact provider IDs and campaign/disclosure checks. Historical SHA-256 comparisons use an approved review-storage reference: the exact project Supabase host/prefix or a public Vercel Blob subdomain under `/media/review/`, with an MP4 path. Only the provider-copy side also permits the exact `buffer-updates-media-backfill-bucket.s3.amazonaws.com` host observed in those authenticated receipts. Unequal bytes remain unverified; a provider candidate or similar transcode is insufficient. Production ID/URL backfills still require separately retained before/after evidence and guarded idempotent writes.
 
 The owner-authorized ID-only repair at `2026-10-26T13:08:01.697554Z` restored those six IDs to the three queue rows. The readback found all ten historical queue rows carrying both IDs with exact ledger/source equality; public URLs remained empty. Raw before/SQL and after/readback evidence is retained in issue #290 comments `6416761531` and `6416892535`. No post was created or republished. URL recovery remains separately gated on source and public-availability evidence.
 
-**November 15 recovery diagnostic (proposed in draft branch, not yet live):** A read-only Supabase snapshot shows five additional `publishing` review rows, each with an exact stored YouTube Buffer post ID but no `public_urls`. The snapshot in `data/stuck-review-video-receipts-20261115.json` pins only those five identities; `scripts/reconcile-stuck-video-receipts.mjs` reuses the existing read-only provider/source/public-proof inspection and reports candidate URLs without status changes. A second step in `buffer-organization-diagnostic.yml` would run this bounded check even if the first historical check finishes nonzero. Neither diagnostic creates posts, retries publication, mutates queue rows, or imports revenue. A source match or HTTP 200 still does not prove YouTube playback. Snapshot freshness and exact provider receipts must be rechecked before any separate owner-approved repair. This paragraph describes the draft work, not evidence that its workflow has been merged or deployed.
+**November 15 historical receipt diagnostic:** At the time of writing, PR #357 proposes the split job and redacted output. Runtime behavior remains UNVERIFIED until merge and an observed run recorded in #343. A read-only Supabase snapshot shows five additional `publishing` review rows, each with an exact stored YouTube Buffer post ID but no `public_urls`. The snapshot in `data/stuck-review-video-receipts-20261115.json` pins only those five identities; `scripts/reconcile-stuck-video-receipts.mjs` reuses the existing read-only provider/source/public-proof inspection and keeps candidate URLs in memory without status changes. The separate historical playback job in `buffer-organization-diagnostic.yml` runs this bounded check even if the first historical check finishes nonzero. Neither diagnostic creates posts, retries publication, mutates queue rows, or imports revenue. A source match or HTTP 200 still does not prove YouTube playback. Snapshot freshness and exact provider receipts must be rechecked before any separate owner-approved repair. Organization access and historical playback have separate job results. Both receipt checks fail closed when proof is missing.
 
-## Other video paths are separate, not replacements
+## Specialist video paths before the native Buffer cutover
 
 ### Manual reviewed upload
 
 `.github/workflows/manual-reviewed-video.yml`
 
-This validates one exact uploaded MP4, waits at the `social-production` environment, then publishes the exact owner-reviewed upload. A live YouTube run requires the owner to choose `youtube_audience` explicitly; the default `unreviewed` value fails closed. Its `VIDEO_CHANNELS` value is configurable through the repository variable with an exact fallback of `youtube,tiktok`; that configurability is local to this workflow and does not redefine the canonical review-queue publisher.
+Before cutover, this validated one exact uploaded MP4, waited at the `social-production` environment, then published the exact owner-reviewed upload. The publish job is retired in PR #344. A live YouTube run requires the owner to choose `youtube_audience` explicitly; the default `unreviewed` value fails closed. Its `VIDEO_CHANNELS` value is configurable through the repository variable with an exact fallback of `youtube,tiktok`; that configurability is local to this workflow and does not redefine the canonical review-queue publisher.
 
 ### Hair Salon verified one-approval upload
 
 `.github/workflows/hair-salon-owner-approval.yml`
 
-This is an **ACTIVE SPECIALIST** one-video path for the already-reviewed Hair Salon MP4. It starts only from a push to `main` that changes this workflow; there is no caller-selectable `workflow_dispatch`. Both jobs fail closed unless `github.ref` is `refs/heads/main`, both check out the immutable triggering SHA, and GitHub OIDC is used instead of a storage secret. The exact GitHub release asset is re-verified by byte size, SHA-256, duration, and 720×1280 dimensions, then the production `/api/owner/stage-render` handoff copies it into the canonical Supabase `blindboxai-review-videos/media/review/` namespace and stages that exact Supabase URL into `review_video_queue` as `READY_FOR_REVIEW`. The canonical Supabase bytes are re-hashed before review and again after Blue approval. This Hair Salon workflow does not use `BLOB_READ_WRITE_TOKEN`, `@vercel/blob`, or the direct reviewed-upload publisher. After the protected `social-production` approval, it approves the exact queue row and calls `scripts/publish-approved-review-queue.mjs` separately for YouTube and TikTok with `not_made_for_kids`, requiring verified public platform URLs before completion.
+This was a specialist path for the reviewed Hair Salon MP4. Both jobs are retired in PR #344. It starts only from a push to `main` that changes this workflow; there is no caller-selectable `workflow_dispatch`. Both jobs fail closed unless `github.ref` is `refs/heads/main`, both check out the immutable triggering SHA, and GitHub OIDC is used instead of a storage secret. The exact GitHub release asset is re-verified by byte size, SHA-256, duration, and 720×1280 dimensions, then the production `/api/owner/stage-render` handoff copies it into the canonical Supabase `blindboxai-review-videos/media/review/` namespace and stages that exact Supabase URL into `review_video_queue` as `READY_FOR_REVIEW`. The canonical Supabase bytes are re-hashed before review and again after Blue approval. This Hair Salon workflow does not use `BLOB_READ_WRITE_TOKEN`, `@vercel/blob`, or the direct reviewed-upload publisher. After the protected `social-production` approval, it approves the exact queue row and calls `scripts/publish-approved-review-queue.mjs` separately for YouTube and TikTok with `not_made_for_kids`, requiring verified public platform URLs before completion.
 
 ### Verified-product render pipeline
 
@@ -87,18 +134,18 @@ The repository also contains specialist social pipelines. They must not be used 
 
 A subsystem document is authoritative only for that subsystem.
 
-### Current social-channel decisions
+### Native and historical social-channel decisions
 
-- **Review-queue video:** YouTube + TikTok are the primary channels that decide when a row is published. X/Twitter is parked by merged PR #227.
-- **LinkedIn (review-queue add-on only):** an owner can send an approved review video to LinkedIn with an exact `publish_channel: linkedin` dispatch, only after the same video is verified live on YouTube or TikTok. LinkedIn post pages cannot be read without a signed-in session, so a LinkedIn post is proven by Buffer's own sent receipt for the exact caption, the exact video and a LinkedIn post permalink, not by a public page check. LinkedIn never decides whether a row counts as published.
+- **Review-queue video:** YouTube and TikTok are the native draft destinations. Owners release drafts separately in Buffer. X/Twitter is parked by merged PR #227.
+- **LinkedIn (review-queue add-on only):** historically, the retired path could send an approved review video to LinkedIn with an exact `publish_channel: linkedin` dispatch, only after the same video is verified live on YouTube or TikTok. LinkedIn post pages cannot be read without a signed-in session, so a LinkedIn post is proven by Buffer's own sent receipt for the exact caption, the exact video and a LinkedIn post permalink, not by a public page check. LinkedIn never decides whether a row counts as published.
 - **LinkedIn (daily-product pipeline):** not an active production target. LinkedIn-capable daily-product code remains in the repository, but the daily workflow is validation-only with publishing paused.
 - Other specialist pipelines may contain additional service support. That capability must not be read as an active production target unless the owning workflow is enabled and its current configuration proves it.
 
 ## Review-video upload paths
 
 - **Canonical phone uploader:** `/media-upload` requests a signed Supabase Storage upload ticket through `/api/media/free-upload-ticket`, uploads under `media/review/*.mp4`, then stages the resulting HTTPS URL through `/api/owner/stage-review` into the Supabase review queue. See [`free-video-storage.md`](./free-video-storage.md).
-- **Owner Blue review surface:** after owner authentication, `/owner-dashboard` uses owner-only `/api/owner/review-queue` to paginate the current `ready_for_review` rows and render the returned review list with each exact MP4 plus Blue approval and Delete controls. The endpoint fails closed rather than returning a silently truncated list. After the owner has watched the exact video and selected its YouTube audience, `BLUE APPROVE + LAUNCH` calls `/api/owner/approve-review` and requests the exact-run governed publisher; network/provider verification remains mandatory.
-- **Legacy Vercel Blob compatibility path:** `/api/media/review-upload` still uses Vercel Blob. The separate `lib/owner-review-staging.mjs` helper accepts only approved `*.public.blob.vercel-storage.com/media/review/*.mp4` URLs and dispatches `manual-reviewed-video.yml`.
+- **Owner draft handoff in PR #344.** Open `/owner-dashboard`, watch the staged MP4, then request a draft for each eligible destination. The server verifies signed rights, labels, audience and the tracked caption. Use the draft ID to reconcile in Buffer and release there after owner review. The old Blue action is retired in the cutover source.
+- **Legacy Vercel Blob compatibility path:** `/api/media/review-upload` still uses Vercel Blob. The historical `lib/owner-review-staging.mjs` helper targeted `manual-reviewed-video.yml`. Files intended for native handoff go through canonical Supabase review storage.
 - These paths are distinct. Do not infer the storage host or approval semantics of one from the other.
 
 ## Consent-gated traffic and appraisal analytics

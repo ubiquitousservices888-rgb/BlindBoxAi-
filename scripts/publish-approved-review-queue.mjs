@@ -83,6 +83,7 @@ async function postJson(url, token, body, fetchImpl = fetch) {
 }
 
 const dryRun = isDryRun(process.env.DRY_RUN);
+if (!dryRun) throw new Error("Legacy video publishing retired");
 const requestedChannel = String(process.env.PUBLISH_CHANNEL ?? "").trim().toLowerCase();
 const requestedRunId = normalizeReviewRunId(process.env.PUBLISH_RESEARCH_RUN_ID);
 const youtubeAudience = String(process.env.YOUTUBE_AUDIENCE ?? "unreviewed");

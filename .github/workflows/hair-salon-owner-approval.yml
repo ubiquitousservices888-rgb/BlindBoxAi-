@@ -24,7 +24,7 @@ env:
 jobs:
   prepare:
     name: Verify exact MP4 and stage in canonical Supabase review queue
-    if: github.ref == 'refs/heads/main'
+    if: ${{ false }} # Retired specialist upload and publishing path.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -238,8 +238,8 @@ jobs:
           NODE
 
   publish-after-owner-approval:
+    if: ${{ false }} # Legacy video publishing retired.
     name: Blue approval → canonical YouTube + TikTok publisher → live verification
-    if: github.ref == 'refs/heads/main'
     needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 20

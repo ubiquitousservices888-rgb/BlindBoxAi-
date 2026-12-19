@@ -50,7 +50,13 @@ for (const secondaryDoc of ["README.md", "docs/CURRENT_STATE.md", "docs/CONTEXT_
 }
 requireMatch("AGENTS.md", /docs\/CURRENT_STATE\.md/, "must point agents to the canonical current-state document");
 requireMatch("AGENTS.md", /docs\/CONTEXT_TRANSFER\.md/, "must require the canonical handoff protocol");
-requireMatch("docs/CURRENT_STATE.md", /publish-approved-reviews\.yml/, "must name the canonical review-queue publisher");
+requireMatch("docs/CURRENT_STATE.md", /the owner reviews and\s+releases each destination in Buffer\./i, "must describe native Buffer owner review and per-destination release");
+requireMatch("docs/CURRENT_STATE.md",
+  /(?:legacy inventory:|pre-cutover [^\r\n]{1,150})\s*`?(?:\.github\/workflows\/)?publish-approved-reviews\.yml\b/i,
+  "must identify the legacy review-queue workflow in its historical context");
+if (/^canonical (?:review-video )?publisher:\s*`?(?:\.github\/workflows\/)?publish-approved-reviews\.yml\b/im.test(read("docs/CURRENT_STATE.md") || "")) {
+  failures.push("docs/CURRENT_STATE.md: cannot label the legacy review-queue workflow as canonical");
+}
 requireMatch("docs/CURRENT_STATE.md", /hair-salon-owner-approval\.yml/, "must name the Hair Salon reviewed-video specialist path");
 read(".github/workflows/hair-salon-owner-approval.yml");
 requireMatch("docs/CURRENT_STATE.md", /youtube,tiktok/, "must record the canonical reviewed-video channel set");
@@ -86,7 +92,7 @@ if (manual !== null && !/^[ \t]*VIDEO_CHANNELS:[ \t]*\$\{\{[ \t]*vars\.VIDEO_CHA
 }
 
 requireMatch("docs/autonomous-video-pipeline.md", /Documentation status: ACTIVE SPECIALIST/, "must identify itself as a specialist path");
-requireMatch("docs/daily-product-pipeline.md", /Documentation status: ACTIVE SPECIALIST/, "must identify itself as a specialist path");
+requireMatch("docs/daily-product-pipeline.md", /Documentation status: STAGING AND VALIDATION ONLY/, "must identify its retired publication status");
 requireMatch("docs/labubu-buffer-automation.md", /Documentation status: ACTIVE SPECIALIST/, "must identify itself as a specialist path");
 
 if (failures.length) {
@@ -96,6 +102,6 @@ if (failures.length) {
 }
 
 console.log("DOCUMENTATION_STATE_CHECK: PASS");
-console.log("Canonical review-video publisher: .github/workflows/publish-approved-reviews.yml");
+console.log("Documented release policy requires native Buffer owner review for each destination. Activation is unverified.");
 console.log("Canonical reviewed-video channels: youtube,tiktok");
 console.log("Context handoff protocol: docs/CONTEXT_TRANSFER.md");
