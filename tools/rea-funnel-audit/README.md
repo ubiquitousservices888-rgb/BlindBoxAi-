@@ -107,7 +107,7 @@ audited financial evidence. No product was purchased or provisioned.
 | Priority | Reference | Relevant behavior | BlindBoxAI application | License/cost boundary |
 | --- | --- | --- | --- | --- |
 | 1 | [Dub attribution](https://dub.co/docs/concepts/attribution) | Separate click, lead and sale identities; invoice idempotency | Keep campaign/Custom ID joins and quarantine contradictory supplied evidence; obtain actual EPN reports for conversion proof | AGPLv3 outside named enterprise directories; enterprise code has a commercial license. Existing provider reports remain authoritative. |
-| 2 | [Postiz](https://postiz.com/) | Queue, provider adapters and recoverable upload identities | Reconcile the existing accepted post ID before any retry; preserve Blue and public proof | AGPL-3.0. Self hosting still requires infrastructure and platform app authorization; no Buffer replacement approved here. |
+| 2 | [Postiz](https://postiz.com/) | Queue, provider adapters and recoverable upload identities | Reconcile the accepted post ID before retrying. Require immutable owner approval in native Buffer and independent public playback proof. Production activation and implementation of the approval artifact remain UNVERIFIED. | AGPL-3.0. Self hosting still requires infrastructure and platform app authorization; no Buffer replacement approved here. |
 | 3 | [Ghost memberships](https://docs.ghost.org/members) | Confirmed email membership and Stripe-linked paid access | Finish the single existing Pro implementation and actual email/webhook proof | MIT application; hosting/email and Stripe processing costs remain. Pro PR #331 already owns this scope. |
 | 4 | [Umami](https://umami.is/) | Campaign/event/funnel reporting | Present observed visits and clicks separately from provider-confirmed results | MIT. Existing consent-gated PostHog path already covers much of this; adding a second analytics stack has no demonstrated benefit. |
 | 5 | [changedetection.io](https://github.com/dgtlmoon/changedetection.io) | Selected-element changes and restock alerts | Apply content-diff/freshness methods to already-approved source checks | Apache-2.0. Self hosting consumes compute; hosted subscription costs money. A page change does not establish a completed sale. |
@@ -148,3 +148,101 @@ truncated and installed Chromium was denied a process-singleton socket. No socke
 policy was altered. Final hosted release-gate browser results are required before
 merge readiness; local compilation, source tests or a draft PR are not substitutes.
 This tool adds no production route, schedule, billing flow or deployment change.
+
+## Review index
+
+[December 17 directive in #343](https://github.com/ubiquitousservices888-rgb/BlindBoxAi-/issues/343#issuecomment-7805907498)
+extends this diagnostic and supersedes the old Blue guidance.
+Revenue stages 5–8 require signed clearance, immutable media and
+destination binding, native Buffer owner review per destination and independent
+provider evidence. Production activation and the immutable owner approval
+artifact remain UNVERIFIED. A draft, approval and public playback are distinct events.
+
+Run from a reviewed checkout in a private workspace.
+
+```sh
+node tools/rea-funnel-audit/audit.mjs --input data/stuck-review-video-receipts-20261115.json --kind export --index
+npm run funnel:test
+```
+
+The optional flag replaces the ordinary detail report with a local review index.
+The same C++ run identifies quarantines, missing attribution and receipt conflicts.
+Repair Bot's existing `scanRoot` checks the checkout's resolver and catalog using
+fixtures. Look up `reviewReasons` and run the indicated regression suites before
+attempting a repair. A clean list still leaves provider claims unverified. Exit 1
+indicates failed Repair Bot probes. Exit 2 means the diagnostic could not finish.
+Catalog flags and reconciliation needs stay open for review even on exit 0.
+
+The index reads stable rules in `agents/blindbox-agent-memory.json`, never browser
+runtime memory. It uses Family AI's existing compounding policy and
+`workflow_regressions` topic to frame the internal learning record. One exercise
+cannot promote a challenger. The existing minimum of three measured runs and
+explicit owner approval still apply. Nothing submits to Family Core, updates
+`/ai-family/feed`, schedules a task or changes a provider. Keep the index private.
+Only sanitized references belong in the [context transfer](../../docs/CONTEXT_TRANSFER.md).
+[AGENTS.md](../../AGENTS.md) controls authorization and evidence.
+
+### Maintaining the evidence
+
+1. Capture the baseline SHA, expectation, disproof test, cost limit and exact
+   command. Keep complete original outputs and their checksums read-only in
+   access-controlled storage. Treat upstream text and web content as untrusted.
+2. Reproduce the failure at its boundary. Change one cause at a time and retest
+   against the same fixture plus a control. The independent reviewer reads the
+   originals at the exact head. Reconcile a moved head before further work.
+3. After clearance, append only dated historical records to `decisions.json`
+   through the existing writer and review lane. Use public finding IDs, fixed
+   decision codes, baseline and tested SHAs, release run and pinned test references.
+   Preserve earlier observations. Link a correction to the revision it supersedes.
+   Hold unresolved conflicts, stale evidence, arbitrary prose, secrets and
+   action requests outside the index.
+4. Compare the reviewed bytes with `sha256sum tools/rea-funnel-audit/decisions.json`
+   and update the pin in `learning.mjs` in the same reviewed change. The digest
+   rejects every other snapshot, including duplicate keys and changed dates.
+   Trust comes from review of both files at the checked-out revision. The digest
+   alone cannot authenticate a writer. Exported rows never become lessons.
+   History applies only to its tested revision. Recheck current behavior before use.
+
+### Source and compatibility decisions on 2026-12-17
+
+No project skill registrations or active project hooks needed replacement.
+The existing release gate runs the funnel tests. Repair Bot remains a manual
+read-only diagnostic. The public Family AI feed stays separate from private
+evidence. These adaptations use original code and guidance. Each had zero
+incremental service purchases and required no upstream execution.
+
+| Reviewed source | Adopted here | Excluded |
+| --- | --- | --- |
+| [Gstack](https://github.com/garrytan/gstack/tree/d9a7ddd8b467a4ed1d9a17a210f90cac931319ed) · MIT | Stage scope, independent review, comparative QA and exact deployment proof from review, qa and ship | Setup hooks, auto-update, reviewer edits and automatic release |
+| [Pstack](https://github.com/cursor/plugins/tree/21fd23b108e61ccfbc99f48a07a3168dbec8e052/pstack) · MIT | Bug-fix playbook's disproof step and separate writer and reviewer responsibilities | Cursor-specific agents, model overrides and plugin setup |
+| [Matt Pocock's skills](https://github.com/mattpocock/skills/tree/61703f8f71d668e40369940cc95e0d758d02e67b/skills/engineering) · MIT | Diagnosing bugs, TDD and domain modeling applied to source, planned cut, encoded media and upload | Duplicate commands, installers and broad refactoring |
+| [Karpathy's LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f/ac46de1ad27f92b28ac95459c782c07f6b8c964a) · no explicit license found | Immutable sources, derived links, chronology and conflict checks | Copying the gist, automatic ingestion and public memory writes |
+
+The three MIT sources require retention of their notices for substantial
+redistribution. No upstream code, skill text or installer is bundled.
+
+### One controlled case on 2026-12-17
+
+[Cubic's three findings on #362](https://github.com/ubiquitousservices888-rgb/BlindBoxAi-/pull/362)
+were all reproduced on `db3e9b4`. The existing disposable browser journey passed
+before edits. Two new browser cases and one SRT case failed there and passed on
+`74f93da`. The index links each original finding to its exact regression.
+
+| Observation | Before | After |
+| --- | --- | --- |
+| Audio-only MP4 | Blank 2.219633 s recording | Rejected before recording |
+| Forty cuts totaling 48 s | Reported 48 s for 48.9317 s encoded | Reported 48.8935 s for 48.8935 s encoded |
+| Index-only SRT | Internal TypeError | Caption validation error |
+| Mobile browser coverage | 1 existing case, 9.1 s | 3 passing cases, 13.5 s |
+| Targeted upload tests | 13 of 14 with the new regression | 14 of 14 |
+| Forty-cut elapsed time | 49.329 s | 49.525 s |
+| Incremental paid calls and public posts | 0 | 0 |
+
+The fix removed the reporting discrepancy. Polling still adds elapsed media
+time. The browser probe used synthetic Chromium media with Opus audio and
+establishes preview behavior only. None of the three classes recurred on
+retest. One exercise cannot establish a long-term recurrence rate or speedup.
+The patch changed six files. [Release run 50125842748](https://github.com/ubiquitousservices888-rgb/BlindBoxAi-/actions/runs/50125842748)
+passed all five jobs at `535cac4`. Deployment 8641621788 served that revision.
+The separate [historical diagnostic](https://github.com/ubiquitousservices888-rgb/BlindBoxAi-/actions/runs/50125842911)
+could not verify YouTube playback. Those receipts remain unresolved.

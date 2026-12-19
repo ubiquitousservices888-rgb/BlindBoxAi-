@@ -109,8 +109,8 @@ export function createAuditor() {
   };
 }
 
-function readInput(inputPath) {
-  const fd = fs.openSync(inputPath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+function readBytes(inputPath) {
+  const fd = fs.openSync(inputPath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
   try {
     const stat = fs.fstatSync(fd);
     if (!stat.isFile() || stat.size > MAX_BYTES) throw new Error("input_must_be_small_regular_file");
@@ -122,24 +122,36 @@ function readInput(inputPath) {
       if (length > MAX_BYTES) throw new Error("input_too_large");
       if (count === 0) break;
     }
-    const bytes = buffer.subarray(0, length);
-    return { input: JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)),
-      inputSha256: createHash("sha256").update(bytes).digest("hex") };
+    return buffer.subarray(0, length);
   } finally { fs.closeSync(fd); }
 }
+
+const parseJson = bytes => JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   let auditor;
   try {
     const args = process.argv.slice(2);
-    if (args.length !== 4 || args[0] !== "--input" || args[2] !== "--kind" || !["fixture", "export"].includes(args[3])) {
+    const index = args.length === 5 && args[4] === "--index";
+    if ((!index && args.length !== 4) || args[0] !== "--input" || args[2] !== "--kind" || !["fixture", "export"].includes(args[3])) {
       throw new Error("usage");
     }
-    const { input, inputSha256 } = readInput(args[1]);
+    const bytes = readBytes(args[1]);
+    const input = parseJson(bytes);
     auditor = createAuditor();
-    console.log(JSON.stringify({ ...auditor.audit(input, { kind: args[3] }), inputSha256 }, null, 2));
+    const report = auditor.audit(input, { kind: args[3] });
+    if (index) {
+      const { buildLearningIndex } = await import("./learning.mjs");
+      const decisions = readBytes(new URL("./decisions.json", import.meta.url));
+      const policy = parseJson(readBytes(new URL("../../agents/blindbox-agent-memory.json", import.meta.url)));
+      const result = await buildLearningIndex(report, decisions, policy);
+      console.log(JSON.stringify(result, null, 2));
+      if (result.repair.failed) process.exitCode = 1;
+    } else {
+      console.log(JSON.stringify({ ...report, inputSha256: createHash("sha256").update(bytes).digest("hex") }, null, 2));
+    }
   } catch {
-    console.error("EVIDENCE_AUDIT: could not audit input. Requires C++17, a regular JSON file up to 5 MiB, and --input PATH --kind fixture|export. Input values are never printed in errors.");
+    console.error("EVIDENCE_AUDIT: check C++17, reviewed sources and regular JSON up to 5 MiB. Use --input PATH --kind fixture|export [--index].");
     process.exitCode = 2;
   } finally { auditor?.close(); }
 }
