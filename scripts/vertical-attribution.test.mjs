@@ -64,7 +64,15 @@ test("valid structured source is authoritative for vertical", () => {
   assert.equal(parsed.itemSlug, "michael-jordan-1993");
 });
 
-test("eBay route preserves closed vertical attribution while broader landing source is separately recorded", () => {
+test("eBay route preserves closed vertical attribution while broader landing source is separately recorded", (t) => {
+  const key = "NEXT_PUBLIC_EPN_CAMPID";
+  const previous = process.env[key];
+  process.env[key] = "5339000000";
+  t.after(() => {
+    if (previous === undefined) delete process.env[key];
+    else process.env[key] = previous;
+  });
+
   assert.match(ebayRoute, /resolveReadonlyEbayOutboundTarget/);
   assert.match(ebayRoute, /referer:\s*request\.headers\.get\("referer"\)/);
   assert.match(ebayReadonlyResolver, /resolveRequestAttribution/);

@@ -13,9 +13,33 @@ const RUNTIME_DIR = path.join(ROOT, "output", "browser-use");
 const RUNTIME_PATH = path.join(RUNTIME_DIR, "agent-memory.json");
 const LATEST_PATH = path.join(RUNTIME_DIR, "latest.json");
 const API_BASE = "https://api.browser-use.com/api/v4";
-const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
 const INTERNAL_AFFILIATE_PATHS = new Set(["/api/out/ebay", "/api/out/ebay-live"]);
 const LIVE_AFFILIATE_PATH = "/api/out/ebay-live";
+
+
+export function browserRequestAllowed(raw, method, policy) {
+  try {
+    if (method !== "GET" && method !== "HEAD") return false;
+    const u = new URL(raw);
+    if (u.origin !== "https://www.blindboxai.com") return false;
+    if (u.origin !== new URL(policy.site).origin) return false;
+    if (u.username || u.password || u.port) return false;
+    if (u.search || u.hash) return false;
+    if (raw !== u.origin + u.pathname) return false;
+    if ([...u.pathname].some(c => !"abcdefghijklmnopqrstuvwxyz0123456789_-/".includes(c))) return false;
+    if (/^\/(?:api|owner|admin|auth|account|checkout|login|dashboard)/i.test(u.pathname)) return false;
+    const scope = policy.auditScope;
+    return scope.routes.includes(u.pathname) ||
+      scope.discoverPrefixes.some(prefix =>
+        ["/series/", "/tools/buy-or-pass/", "/price/"].includes(prefix) &&
+        u.pathname.startsWith(prefix) &&
+        u.pathname.length > prefix.length
+      );
+  } catch {
+    return false;
+  }
+}
 
 export function maxRoutesFromPolicy(policy) {
   const raw = Number(policy?.auditScope?.maxDiscoveredRoutes ?? 12);
@@ -86,6 +110,7 @@ async function atomicWriteJson(filePath, value) {
 async function apiRequest(apiKey, pathname, { method = "GET", body, deadline } = {}) {
   const requestDeadline = deadline ?? (Date.now() + 15000);
   const response = await fetch(`${API_BASE}${pathname}`, {
+    redirect: "error",
     method,
     headers: {
       "X-Browser-Use-API-Key": apiKey,
@@ -175,7 +200,7 @@ export function inspectAffiliateUrl(raw, policy) {
   const preferred = policy.affiliateChecks.preferredTrackingParameters;
   const missingRequired = required.filter((key) => !parsed.searchParams.get(key));
   const missingPreferred = preferred.filter((key) => !parsed.searchParams.get(key));
-  const allowedHost = parsed.protocol === "https:" && allowedHosts.has(parsed.hostname.toLowerCase());
+  const allowedHost = !parsed.username && !parsed.password && !parsed.port && parsed.protocol === "https:" && allowedHosts.has(parsed.hostname.toLowerCase());
   const valid = allowedHost && missingRequired.length === 0;
   return {
     url: parsed.toString(),
@@ -207,7 +232,7 @@ export async function resolveAffiliateHref(
   }
 
   const siteOrigin = new URL(policy.site).origin;
-  if (parsed.origin !== siteOrigin || !INTERNAL_AFFILIATE_PATHS.has(parsed.pathname)) return null;
+  if (parsed.username || parsed.password || parsed.origin !== siteOrigin || !INTERNAL_AFFILIATE_PATHS.has(parsed.pathname)) return null;
 
   if (parsed.pathname === LIVE_AFFILIATE_PATH) {
     const item = String(parsed.searchParams.get("item") || "").trim();
@@ -276,7 +301,7 @@ export async function resolveAffiliateHref(
 
 function routeIsDiscoverable(url, policy) {
   const parsed = new URL(url);
-  if (parsed.origin !== new URL(policy.site).origin) return false;
+  if (!browserRequestAllowed(url, "GET", policy)) return false;
   return policy.auditScope.discoverPrefixes.some((prefix) => parsed.pathname.startsWith(prefix));
 }
 
@@ -324,7 +349,7 @@ async function auditPage(page, url, policy, deadline) {
     return {
       url,
       status,
-      ok: status !== null && status >= 200 && status < 400,
+      ok: status !== null && status >= 200 && status < 300,
       title,
       sameOriginLinks: [...new Set(sameOrigin)],
       affiliateLinks: affiliates,
@@ -378,16 +403,43 @@ export async function runReadOnlyAudit({ env = process.env } = {}) {
     browser = await chromium.connectOverCDP(created.cdpUrl, {
       timeout: remainingMs(deadline, 15000),
     });
-    const context = browser.contexts()[0] ?? await browser.newContext();
+    const context = await browser.newContext({
+      serviceWorkers: "block",
+      acceptDownloads: false,
+      javaScriptEnabled: false
+    })
+    await context.routeWebSocket("**/*", ws => ws.close())
     let blockedWriteRequests = 0;
 
     await context.route("**/*", async (route) => {
-      if (!SAFE_METHODS.has(route.request().method().toUpperCase())) {
+      if (!route.request().isNavigationRequest() ||
+          route.request().resourceType() !== "document" ||
+          !browserRequestAllowed(
+            route.request().url(),
+            route.request().method(),
+            policy
+          )) {
         blockedWriteRequests += 1;
         await route.abort("blockedbyclient");
         return;
       }
-      await route.continue();
+      try {
+        const response = await route.fetch({
+          maxRedirects: 0,
+          timeout: remainingMs(deadline, 10000)
+        })
+        try {
+          if (response.status() >= 300 && response.status() < 400) {
+            await route.abort("blockedbyclient")
+          } else {
+            await route.fulfill({ response })
+          }
+        } finally {
+          await response.dispose()
+        }
+      } catch {
+        await route.abort("blockedbyclient").catch(() => {})
+      }
     });
 
     const page = context.pages()[0] ?? await context.newPage();

@@ -78,7 +78,28 @@ export async function scanRoot(root) {
     return { path, data: JSON.parse(readFileSync(join(root, path), 'utf8')) };
   });
   if (!catalog.length) throw new Error('No series catalog files found');
-  return diagnoseEpn({ resolveTarget: resolveReadonlyEbayOutboundTarget, evaluateEligibility: evaluateAffiliateEligibility, invalidIdentity: figureHasUnreviewedIdentity, catalog });
+  const report = diagnoseEpn({ resolveTarget: resolveReadonlyEbayOutboundTarget, evaluateEligibility: evaluateAffiliateEligibility, invalidIdentity: figureHasUnreviewedIdentity, catalog });
+  const { browserRequestAllowed, validatePolicy } =
+    await load('scripts/browser-use-blindbox-audit.mjs');
+  const policy = JSON.parse(readFileSync(
+    join(root, 'agents/blindbox-agent-memory.json'), 'utf8'));
+  validatePolicy(policy);
+  const site = policy.site;
+  const cases = [
+    [site + '/ask', 'GET', true],
+    [site + '/ask', 'POST', false],
+    [site + '/api/out/ebay', 'GET', false],
+    [site + '/api/out/ebay-live', 'GET', false],
+    [site + '/owner-dashboard', 'GET', false],
+    ['https://fixture.invalid/', 'GET', false],
+  ];
+  report.browserChecks = cases.map(([url, method, expected], i) => ({
+    id: 'browser-boundary-' + (i + 1),
+    ok: browserRequestAllowed(url, method, policy) === expected
+  }));
+  report.browserFailed = report.browserChecks.filter(c => !c.ok).length;
+  report.failed += report.browserFailed;
+  return report;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -89,6 +110,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.log(report.limitations.join('\n'));
     if (process.argv[3]) writeFileSync(process.argv[3], JSON.stringify(report, null, 2) + '\n');
     if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, '## Offline EPN behavior diagnostic\n\n' + report.checks.map(c => '- ' + (c.ok ? 'PASS ' : 'FAIL ') + c.id).join('\n') + '\n\n' + report.limitations.join('\n') + '\n', { flag: 'a' });
+    for (const check of report.browserChecks ?? []) {
+      console.log((check.ok ? 'PASS ' : 'FAIL ') + check.id);
+    }
     process.exitCode = report.failed ? 1 : 0;
   } catch (error) {
     console.error('ERROR ' + (error instanceof Error ? error.message : 'Unknown failure'));
