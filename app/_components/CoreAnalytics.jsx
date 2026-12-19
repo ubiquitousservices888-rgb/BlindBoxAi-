@@ -1,6 +1,7 @@
 "use client";
 
 import { track } from "@vercel/analytics";
+import { tcgplayerClickPayload } from "../../lib/tcgplayer-click-attribution.mjs";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
@@ -263,6 +264,15 @@ export default function CoreAnalytics() {
       const anchor = event.target?.closest?.("a[href]");
       if (!anchor) return;
       const href = String(anchor.getAttribute("href") || "");
+      if (anchor.hasAttribute("data-bb-tcgplayer-offer")) {
+        const payload = tcgplayerClickPayload({
+          href, marker: anchor.getAttribute("data-bb-tcgplayer-offer"),
+          pathname: window.location.pathname, search: window.location.search,
+          trusted: event.isTrusted, consent: allowed && isAnalyticsConsentGranted(),
+        });
+        if (payload) captureFirstParty("commerce_intent_click", payload);
+        return;
+      }
       if (!href.startsWith("/")) return;
       const destination = destinationKind(href);
       if (destination === "internal_cta" && !href.includes("shop") && !href.includes("buy")) return;
