@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  browserRequestAllowed,
   inspectAffiliateUrl,
   maxRoutesFromPolicy,
   paidRunAllowed,
@@ -275,3 +276,42 @@ test("live eBay route does not expose a quota-consuming HEAD validator and sanit
   });
   assert.equal(safe.affiliateUrl, "https://www.ebay.com/itm/123?mkevt=1&mkcid=1&mkrid=711-53200-19255-0&campid=1234567890&toolid=10001&customid=fixture-audit");
 });
+
+
+test("browser request boundary rejects unsafe destinations", () => {
+  const origin = policy.site
+  assert.equal(browserRequestAllowed(origin + "/ask", "GET", policy), true)
+  for (const route of [
+    "/api/out/ebay",
+    "/api/out/ebay-live",
+    "/api/cron/epn-sync",
+    "/owner-dashboard",
+    "/admin",
+    "/auth"
+  ]) {
+    assert.equal(browserRequestAllowed(origin + route, "GET", policy), false)
+  }
+  assert.equal(browserRequestAllowed(origin, "POST", policy), false)
+  assert.equal(browserRequestAllowed("https://www.ebay.com", "GET", policy), false)
+  assert.equal(browserRequestAllowed("https://user:pass@www.blindboxai.com", "GET", policy), false)
+  assert.equal(browserRequestAllowed("https://www.blindboxai.com:8443", "GET", policy), false)
+  assert.equal(browserRequestAllowed("invalid", "GET", policy), false)
+})
+
+test("affiliate validation rejects credentials and nonstandard ports", async () => {
+  for (const url of [
+    "https://user:pass@www.ebay.com/itm/123?campid=abc&toolid=10001",
+    "https://www.ebay.com:8443/itm/123?campid=abc&toolid=10001"
+  ]) {
+    assert.equal(inspectAffiliateUrl(url, policy).valid, false)
+  }
+
+  let calls = 0
+  const result = await resolveAffiliateHref(
+    "https://user:pass@www.blindboxai.com/api/out/ebay",
+    policy,
+    { fetchImpl: async () => { calls++ } }
+  )
+  assert.equal(result, null)
+  assert.equal(calls, 0)
+})
