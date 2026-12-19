@@ -11,19 +11,8 @@ async function isolateExternalRequests(context) {
   });
 }
 
-test("social visit, consent, first-party event, and EPN outbound route stay attributed", async ({ page, context }) => {
-  const outbound = [];
+test("social visit and consent preserve attribution while unreviewed figures have no outbound link", async ({ page, context }) => {
   await isolateExternalRequests(context);
-  await context.route(/\/api\/out\/ebay\?/, async (route) => {
-    // Fetch the actual Next handler, stop at its 302, and render a disposable
-    // marketplace response. The popup redirect escaped the external route in CI.
-    const response = await route.fetch({ maxRedirects: 0 });
-    expect(response.status()).toBe(302);
-    const target = new URL(response.headers().location);
-    expect(target.hostname).toBe("www.ebay.com");
-    outbound.push(target);
-    await route.fulfill({ status: 200, contentType: "text/html", body: "<h1>QA marketplace stub</h1>" });
-  });
   await page.goto(`${SERIES_PATH}?campaign=${CAMPAIGN}&source=youtube`);
   await expect(page.getByRole("heading", { name: /The Monsters: Have A Seat/ })).toBeVisible();
 
@@ -34,18 +23,8 @@ test("social visit, consent, first-party event, and EPN outbound route stay attr
   expect(event.postDataJSON()).toMatchObject({ campaign: CAMPAIGN, source: "youtube" });
   expect((await event.response()).status()).toBe(202);
 
-  const active = page.getByRole("link", { name: /View active listings on eBay/ }).first();
-  const internal = new URL(await active.getAttribute("href"), "http://127.0.0.1:3205");
-  expect(internal.pathname).toBe("/api/out/ebay");
-  expect(internal.searchParams.get("campaign")).toBe(CAMPAIGN);
-  expect(internal.searchParams.get("source")).toBe("youtube");
-
-  const [marketplace] = await Promise.all([page.waitForEvent("popup"), active.click()]);
-  await expect(marketplace.getByRole("heading", { name: "QA marketplace stub" })).toBeVisible();
-  expect(outbound).toHaveLength(1);
-  expect(outbound[0].searchParams.get("campid")).toBe("5339000000"); // CI-only fixture; never a production account ID.
-  expect(outbound[0].searchParams.get("customid")).toContain("qa234journey");
-  expect(outbound[0].searchParams.has("LH_Sold")).toBe(false);
+  await expect(page.getByRole("link", { name: /Shop active listings on eBay/ })).toHaveCount(0);
+  await expect(page.getByText("Listing links unavailable until figure evidence is reviewed").first()).toBeVisible();
 });
 
 test("separate visitors do not share consent or campaign state", async ({ browser }) => {
@@ -60,12 +39,11 @@ test("separate visitors do not share consent or campaign state", async ({ browse
     await two.goto(SERIES_PATH);
     await one.waitForFunction(() => sessionStorage.getItem("bbai_landing_source_v1") === "youtube");
     await one.getByRole("button", { name: "Accept optional analytics" }).click();
-    await expect.poll(() => one.evaluate(() => JSON.parse(localStorage.getItem("blindboxai_consent_v1") || "null")?.analytics)).toBe(true);
+    await expect.poll(() => one.evaluate(() => JSON.parse(localStorage.getItem("blindboxai_consent_v2") || "null")?.analytics)).toBe(true);
     expect(await two.evaluate(() => sessionStorage.getItem("bbai_landing_source_v1"))).toBeNull();
-    expect(await two.evaluate(() => localStorage.getItem("blindboxai_consent_v1"))).toBeNull();
-    const secondLink = new URL(await two.getByRole("link", { name: /View active listings on eBay/ }).first().getAttribute("href"), "http://127.0.0.1:3205");
-    expect(secondLink.searchParams.has("campaign")).toBe(false);
-    expect(secondLink.searchParams.has("source")).toBe(false);
+    expect(await two.evaluate(() => localStorage.getItem("blindboxai_consent_v2"))).toBeNull();
+    await expect(two.getByRole("link", { name: /Shop active listings on eBay/ })).toHaveCount(0);
+    await expect(two.getByText("Listing links unavailable until figure evidence is reviewed").first()).toBeVisible();
   } finally {
     await first.close();
     await second.close();

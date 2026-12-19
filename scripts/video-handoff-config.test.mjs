@@ -4,7 +4,7 @@ import test from "node:test";
 
 const workflow = fs.readFileSync(new URL("../.github/workflows/autonomous-video.yml", import.meta.url), "utf8");
 
-test("video workflow stages verified renders only by explicit non-scheduled triggers", () => {
+test("video workflow retains the review handoff while paid rendering is paused", () => {
   assert.match(workflow, /workflow_dispatch/);
   assert.doesNotMatch(workflow, /\bschedule\s*:/);
   assert.match(workflow, /Render one verified video for review/);
@@ -17,7 +17,7 @@ test("verified publication remains behind the owner production gate", () => {
   assert.match(workflow, /BUFFER_API_TOKEN/);
   assert.match(workflow, /BUFFER_ORGANIZATION_ID/);
   assert.match(workflow, /environment:\s*\n\s*name:\s*social-production/);
-  assert.match(workflow, /inputs\.publish_after_approval == true/);
+  assert.match(workflow, /publish-after-approval:\s*\n\s*if: \$\{\{ false \}\}/);
   assert.match(workflow, /action: "approve"/);
   assert.match(workflow, /Publish and verify YouTube/);
   assert.match(workflow, /Publish and verify TikTok/);
@@ -39,19 +39,16 @@ test("production video path avoids the former Zapier handoff and preserves exact
 
 const reviewOnlyWorkflow = fs.readFileSync(new URL("../.github/workflows/gemini-video-stage.yml", import.meta.url), "utf8");
 
-test("review-only video workflow validates attribution, uses configured renderers, and cannot publish", () => {
+test("review-only video workflow keeps attribution checks while paid rendering is paused", () => {
   assert.match(reviewOnlyWorkflow, /workflow_dispatch/);
   assert.doesNotMatch(reviewOnlyWorkflow, /\bschedule\s*:/);
   assert.match(reviewOnlyWorkflow, /NEXT_PUBLIC_EPN_CAMPID:/);
   assert.match(reviewOnlyWorkflow, /CREATOMATE_API_KEY/);
-  assert.match(reviewOnlyWorkflow, /GEMINI_API_KEY/);
-  assert.match(reviewOnlyWorkflow, /BLOB_READ_WRITE_TOKEN/);
+  assert.doesNotMatch(reviewOnlyWorkflow, /GEMINI_API_KEY|BLOB_READ_WRITE_TOKEN/);
+  assert.match(reviewOnlyWorkflow, /\n  render:\n(?:    #[^\n]*\n)*    if: \$\{\{ false \}\}\n/);
   assert.match(reviewOnlyWorkflow, /npm run video:daily/);
-  assert.match(reviewOnlyWorkflow, /npm run video:gemini-stage/);
-  assert.ok(
-    reviewOnlyWorkflow.indexOf("npm run video:daily") < reviewOnlyWorkflow.indexOf("npm run video:gemini-stage"),
-    "Creatomate must run before the guarded Gemini fallback",
-  );
+  assert.doesNotMatch(reviewOnlyWorkflow, /npm run video:gemini-stage/);
+  assert.match(reviewOnlyWorkflow, /ALLOW_GEMINI_VIDEO_RENDER:\s*"false"/);
   assert.match(reviewOnlyWorkflow, /missing a renderer provider/);
   assert.match(reviewOnlyWorkflow, /VIDEO_CHANNELS:.*youtube,tiktok/);
   assert.match(reviewOnlyWorkflow, /ALLOW_MANUAL_VIDEO_PUBLISH:\s*"false"/);
@@ -108,7 +105,7 @@ test("autonomous render handoff ffprobes canonical bytes before READY_FOR_REVIEW
   const publishJob = workflow.match(/\n  publish-after-approval:[\s\S]*$/)?.[0] ?? "";
   assert.match(
     publishJob,
-    /if:\s*needs\.render\.result == 'success' && github\.ref == 'refs\/heads\/main' && github\.event_name == 'workflow_dispatch' && inputs\.publish_after_approval == true/,
+    /publish-after-approval:\s*\n\s*if: \$\{\{ false \}\}/,
   );
   assert.match(publishJob, /environment:\s*\n\s*name:\s*social-production/);
   assert.match(publishJob, /action: "approve"/);
@@ -198,7 +195,7 @@ test("review storage broker keeps deletion owner-only and malformed requests fai
 });
 
 test("protected autonomous publisher is explicitly trusted and Edge Functions deploy from reviewed main", () => {
-  for (const source of [reviewQueueFunction, publishedFeedFunction]) {
+  for (const source of [reviewQueueFunction]) {
     assert.match(source, /autonomous-video\.yml@refs\/heads\/main/);
     assert.match(source, /hair-salon-owner-approval\.yml@refs\/heads\/main/);
     assert.match(source, /payload\.event_name !== "workflow_dispatch"/);
@@ -206,6 +203,8 @@ test("protected autonomous publisher is explicitly trusted and Edge Functions de
     assert.match(source, /refs\/heads\/main/);
   }
   assert.match(publishingGateDeployWorkflow, /push:\s*\n\s*branches: \[main\]/);
+  assert.match(publishedFeedFunction, /req\.method === "POST".*410/);
+  assert.doesNotMatch(publishedFeedFunction, /handlePublish|\.upsert\(|\.update\(/);
   assert.match(publishingGateDeployWorkflow, /SUPABASE_ACCESS_TOKEN/);
   assert.match(publishingGateDeployWorkflow, /supabase@2\.117\.0 functions deploy blindbox-video-upload/);
   assert.match(publishingGateDeployWorkflow, /supabase@2\.117\.0 functions deploy review-video-queue/);

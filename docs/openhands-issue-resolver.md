@@ -1,3 +1,9 @@
+# OpenHands integration — disabled security checkpoint
+
+The former owner-triggered workflow is disabled. No agent execution, model calls, token-bearing PR creation or deployment is enabled. The retained Python resolver is a historical candidate, not a safe execution boundary. Its protected prefixes have been expanded, but ignored files and repository metadata remain unresolved. Before activation, isolate untrusted tests on a separate runner, validate an immutable patch on a clean runner, and verify a local or otherwise explicitly zero-cost model. Use issue #343 and existing Repair Bot coordination. No new credentials or spending authorized.
+
+Historical design (not current operational instructions):
+
 # Owner-triggered OpenHands issue-to-draft-PR workflow
 
 **Status:** PROPOSED. No Gemini execution, repository secrets, GitHub deployment, or end-to-end production run has been verified by this document.

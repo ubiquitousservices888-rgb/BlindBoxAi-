@@ -1,5 +1,9 @@
 "use client";
 
+import { readVideoMetadata } from "./metadata.js";
+import CutPreview from "./CutPreview";
+import { containsLink, cutIdentity, checkReceipt, digest, ensureEditedUpload, verifyHostedEdit } from "../../lib/mobile-cut.mjs";
+import { REVIEW_OBJECT_PREFIX } from "../../lib/hair-salon-asset.mjs";
 import { useState } from "react";
 import { resolvePublicVideoTitle } from "../../lib/public-video-title.mjs";
 import { assertYoutubeShortsMetadata } from "../../lib/review-shorts-eligibility.mjs";
@@ -7,14 +11,8 @@ import { assertYoutubeShortsMetadata } from "../../lib/review-shorts-eligibility
 const STORAGE_BROKER = "/api/media/free-upload-ticket";
 const MOBILE_UPLOAD_TIMEOUT_MS = 30 * 60 * 1000;
 const MAX_VIDEO_SIZE = 100 * 1024 * 1024;
-
-function safeName(name) {
-  const base = String(name || "review-video.mp4")
-    .replace(/[^a-zA-Z0-9._-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 80);
-  return base.toLowerCase().endsWith(".mp4") ? base : `${base}.mp4`;
-}
+const READBACK_MIN_TIMEOUT_MS = 120000;
+const READBACK_BYTES_PER_SECOND = 100000;
 
 function safeTitleFromFile(name) {
   return String(name || "Collector research video")
@@ -25,42 +23,13 @@ function safeTitleFromFile(name) {
     .slice(0, 100) || "Collector research video";
 }
 
-function normalizeUploadError(error) {
+function normalizeUploadError(error, staging = false) {
+  if (staging && error?.name === "TimeoutError")
+    return "Research staging or verification timed out. Retry research staging only to check the existing upload.";
   const message = error instanceof Error ? error.message : "Upload failed.";
   if (/token has expired|ticket/i.test(message)) return "Upload authorization expired. Tap Upload & stage for research again.";
-  if (/abort|timeout/i.test(message)) return "Upload timed out. Keep this page open and retry once.";
+  if (error?.name === "TimeoutError" || /storage upload (timed out|aborted)/i.test(message)) return "Upload timed out. Keep this page open and retry once.";
   return message;
-}
-
-function readVideoMetadata(file) {
-  return new Promise((resolve, reject) => {
-    const objectUrl = URL.createObjectURL(file);
-    const video = document.createElement("video");
-    const cleanup = () => {
-      video.removeAttribute("src");
-      video.load();
-      URL.revokeObjectURL(objectUrl);
-    };
-    video.preload = "metadata";
-    video.onloadedmetadata = () => {
-      const metadata = {
-        durationSeconds: Number(video.duration),
-        width: Number(video.videoWidth),
-        height: Number(video.videoHeight),
-      };
-      cleanup();
-      if (![metadata.durationSeconds, metadata.width, metadata.height].every((value) => Number.isFinite(value) && value > 0)) {
-        reject(new Error("Could not read valid duration and dimensions from this MP4."));
-        return;
-      }
-      resolve(metadata);
-    };
-    video.onerror = () => {
-      cleanup();
-      reject(new Error("Could not read this MP4's video metadata."));
-    };
-    video.src = objectUrl;
-  });
 }
 
 async function requestUploadTicket({ accessCode, path, sizeBytes }) {
@@ -71,6 +40,7 @@ async function requestUploadTicket({ accessCode, path, sizeBytes }) {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ path, sizeBytes }),
+    signal: AbortSignal.timeout(30000),
     cache: "no-store",
   });
   const body = await response.json().catch(() => ({}));
@@ -100,12 +70,20 @@ function uploadToSignedUrl({ signedUrl, file, onProgress }) {
 
     const form = new FormData();
     form.append("cacheControl", "3600");
-    form.append("", file);
+    form.append("", file.slice(0, file.size, "video/mp4"), file.name);
     xhr.send(form);
   });
 }
 
-async function stageForResearch({ accessCode, blob, title, file, metadata }) {
+async function stageForResearch({ accessCode, blob, title, file, metadata, identity }) {
+  // Allow large files to be verified over slower mobile links, with a
+  // deadline bounded by the upload size limit.
+  const readbackTimeout = Math.max(READBACK_MIN_TIMEOUT_MS, Math.ceil(1000 * file.size / READBACK_BYTES_PER_SECOND));
+  const stored = await fetch(identity.url, {
+    cache: "no-store", redirect: "error", credentials: "omit",
+    referrerPolicy: "no-referrer", signal: AbortSignal.timeout(readbackTimeout),
+  });
+  await verifyHostedEdit(stored, identity.hash, file.size);
   const response = await fetch("/api/owner/stage-review", {
     method: "POST",
     headers: {
@@ -120,27 +98,67 @@ async function stageForResearch({ accessCode, blob, title, file, metadata }) {
       width: metadata.width,
       height: metadata.height,
     }),
+    signal: AbortSignal.timeout(30000),
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body?.error || "Upload finished, but research staging failed.");
   return body;
 }
 
-async function approveVideo({ accessCode, videoUrl, researchRunId }) {
-  const response = await fetch("/api/owner/approve-review", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${accessCode}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ videoUrl, researchRunId, youtubeAudience: "not_made_for_kids" }),
-  });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body?.error || "Unable to approve this video.");
-  return body;
-}
-
-export default function MediaUploadForm() {
+export default function MediaUploadForm({disclosure}) {
+  const [editing,setEditing]=useState(true);
+  const [silent,setSilent]=useState(false);
+  const [transcript,setTranscript]=useState("");
+  const [cut,setCut]=useState(null);
+  const [plan,setPlan]=useState(null);
+  const [checked,setChecked]=useState(false);
+  function invalidate() {
+    setCut(null); setPlan(null); setChecked(false);
+    setError(""); setStageResult(null); setStagingPayload(null); setResult(null);
+    setStatus("idle"); setProgress(0);
+  }
+  async function draft() {
+    invalidate();
+    setBusy(true); setStatus("transcribing");
+    try {
+      if (!file || !file.size || file.size>MAX_VIDEO_SIZE) throw Error("Invalid size");
+      const metadata=await readVideoMetadata(file);
+      if (metadata.durationSeconds>180) throw Error("Clip too long");
+      const {transcribe}=await import("./transcribe");
+      setTranscript(await transcribe(file));
+    } catch {
+      setError("Could not align English speech locally. Check the audio, use a shorter MP4 or paste verified SRT.");
+    } finally { setBusy(false); setStatus("idle"); }
+  }
+  async function prepare() {
+    invalidate();
+    setBusy(true);
+    setStatus("editing");
+    try {
+      if (!file || !file.size || file.size>MAX_VIDEO_SIZE || !/\.mp4$/i.test(file.name)) throw Error("Select an MP4 under 100 MB.");
+      if (!title.trim() || title!==resolvePublicVideoTitle(title,{maxLength:100}) || containsLink(title))
+        throw Error("Enter a descriptive product title without links.");
+      const { edit }=await import("./edit");
+      const rendered=await edit(file,title,transcript,silent,disclosure,setProgress);
+      const identity=await cutIdentity(rendered.file,REVIEW_OBJECT_PREFIX);
+      const original=await digest(await file.arrayBuffer());
+      setCut({...rendered,identity,original});
+    } catch (err) { setError(normalizeUploadError(err)); }
+    finally { setBusy(false); setStatus("idle"); }
+  }
+  async function lookup() {
+    if (!accessCode) return setError("Enter your upload code first.");
+    setBusy(true); setError(""); setStatus("checking");
+    try {
+      const res=await fetch("/api/media/edit-preview",{method:"POST",cache:"no-store",redirect:"error",
+        headers:{Authorization:"Bearer "+accessCode,"Content-Type":"application/json"},
+        body:JSON.stringify({hash:cut.identity.hash,title,transcript:silent?"":transcript.replaceAll("-->"," ")})});
+      const data=await res.json();
+      if (!res.ok || data.run!==cut.identity.run) throw Error(data.error||"Preview mismatch.");
+      setPlan(data);
+    } catch (err) { setError(normalizeUploadError(err)); }
+    finally { setBusy(false); setStatus("idle"); }
+  }
   const [accessCode, setAccessCode] = useState("");
   const [file, setFile] = useState(null);
   const [title, setTitle] = useState("");
@@ -151,7 +169,8 @@ export default function MediaUploadForm() {
   const [stagingPayload, setStagingPayload] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [approved, setApproved] = useState(false);
+
+  const locked=busy || Boolean(stagingPayload);
 
   async function retryStage() {
     if (!stagingPayload || !accessCode) return;
@@ -160,28 +179,13 @@ export default function MediaUploadForm() {
     setError("");
     try {
       const staged = await stageForResearch({ accessCode, ...stagingPayload });
+      checkReceipt(staged, stagingPayload.identity, stagingPayload.title);
       setStageResult(staged);
       setStagingPayload(null);
       setStatus("complete");
     } catch (err) {
       setStatus("staging_failed");
-      setError(normalizeUploadError(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function approveCurrentVideo() {
-    if (!result?.url || !accessCode || approved || busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      await approveVideo({ accessCode, videoUrl: result.url, researchRunId: stageResult?.researchRunId });
-      setApproved(true);
-      setStatus("approved");
-      setAccessCode("");
-    } catch (err) {
-      setError(normalizeUploadError(err));
+      setError(normalizeUploadError(err, true));
     } finally {
       setBusy(false);
     }
@@ -189,11 +193,12 @@ export default function MediaUploadForm() {
 
   async function submit(event) {
     event.preventDefault();
+    if (busy || stageResult || stagingPayload || (editing && (!cut || !plan || !checked || cut.codec.includes("opus")))) return;
+    const upload=editing?cut.file:file;
     setError("");
     setResult(null);
     setStageResult(null);
     setStagingPayload(null);
-    setApproved(false);
 
     if (!file) return setError("Choose an MP4 video first.");
     if (file.type !== "video/mp4" && !file.name.toLowerCase().endsWith(".mp4")) return setError("Only MP4 video files are allowed.");
@@ -207,30 +212,37 @@ export default function MediaUploadForm() {
     let uploadedBlob = null;
 
     try {
-      const metadata = await readVideoMetadata(file);
+      const metadata = await readVideoMetadata(upload, { frame: true });
+      if (editing && Math.abs(metadata.durationSeconds-cut.seconds)>0.65) throw Error("Duration mismatch. Check the edit and retry.");
       assertYoutubeShortsMetadata(metadata);
       setStatus("authorizing");
-      const path = `media/review/${Date.now()}-${safeName(file.name)}`;
-      const ticket = await requestUploadTicket({ accessCode, path, sizeBytes: file.size });
+      const identity = editing ? cut.identity : await cutIdentity(upload, REVIEW_OBJECT_PREFIX);
+      const ticket = await requestUploadTicket({ accessCode, path: identity.path, sizeBytes: upload.size });
+      const expected = identity.url.replace("/object/public/", "/object/upload/sign/");
+      const signed = new URL(ticket.signedUrl);
+      if (ticket.path !== identity.path || ticket.publicUrl !== identity.url || signed.origin + signed.pathname !== expected ||
+          signed.username || signed.password || signed.hash || signed.searchParams.size !== 1 || !signed.searchParams.get("token"))
+        throw Error("Storage identity mismatch.");
 
       setStatus("uploading");
-      await uploadToSignedUrl({ signedUrl: ticket.signedUrl, file, onProgress: setProgress });
+      const put = () => uploadToSignedUrl({ signedUrl: ticket.signedUrl, file: upload, onProgress: setProgress });
+      await ensureEditedUpload({ url: identity.url, put });
 
-      if (!/^https:\/\//i.test(ticket.publicUrl)) throw new Error("Storage did not return a public HTTPS media URL.");
       const blob = { url: ticket.publicUrl, pathname: ticket.path };
       uploadedBlob = blob;
       setResult(blob);
 
-      const payload = { blob, title: repairedTitle, file, metadata };
+      const payload = { blob, title: repairedTitle, file: upload, metadata, identity };
       setStagingPayload(payload);
       setStatus("staging");
       const staged = await stageForResearch({ accessCode, ...payload });
+      checkReceipt(staged, identity, repairedTitle);
       setStageResult(staged);
       setStagingPayload(null);
       setStatus("complete");
     } catch (err) {
       setStatus(uploadedBlob?.url ? "staging_failed" : "failed");
-      setError(normalizeUploadError(err));
+      setError(normalizeUploadError(err, Boolean(uploadedBlob)));
     } finally {
       setBusy(false);
     }
@@ -243,9 +255,7 @@ export default function MediaUploadForm() {
         ? "Authorizing free storage..."
         : status === "staging"
           ? "Staging research campaign..."
-          : status === "approved"
-            ? "Approved"
-            : progress >= 100
+          : progress >= 100
               ? "Finalizing public video URL..."
               : `Uploading ${progress}%`
     : status === "failed"
@@ -253,15 +263,21 @@ export default function MediaUploadForm() {
       : "Upload & stage for research";
 
   return (
-    <form onSubmit={submit} style={{ display: "grid", gap: 16 }}>
+    <form onSubmit={submit} style={{ display: "grid", gridTemplateColumns:"minmax(0,1fr)", gap: 16 }}>
+      <label>Video preparation
+        <select disabled={locked} value={editing?"edit":"finished"} onChange={e=>{invalidate();setEditing(e.target.value==="edit");}}>
+          <option value="edit">Edit raw footage locally</option>
+          <option value="finished">Use an already finished MP4</option>
+        </select>
+      </label>
       <label style={{ display: "grid", gap: 6 }}>
         <strong>Owner upload code</strong>
-        <input type="password" autoComplete="off" value={accessCode} onChange={(event) => setAccessCode(event.target.value)} required disabled={busy || approved} style={{ padding: 12, fontSize: 16 }} />
+        <input type="password" autoComplete="off" value={accessCode} onChange={(event) => {setAccessCode(event.target.value);setPlan(null);setChecked(false);}} required disabled={busy} style={{ padding: 12, fontSize: 16 }} />
       </label>
 
       <label style={{ display: "grid", gap: 6 }}>
         <strong>Research title</strong>
-        <input type="text" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={100} disabled={busy || approved} placeholder="What Would You Pay? — Tanner Houck Rookie Auto Relic" style={{ padding: 12, fontSize: 16 }} />
+        <input type="text" value={title} onChange={(event) => {invalidate();setTitle(event.target.value);}} maxLength={100} disabled={locked} placeholder="What Would You Pay? — Tanner Houck Rookie Auto Relic" style={{ padding: 12, fontSize: 16 }} />
       </label>
 
       <label style={{ display: "grid", gap: 6 }}>
@@ -271,7 +287,7 @@ export default function MediaUploadForm() {
           accept="video/mp4,.mp4"
           onChange={(event) => {
             const nextFile = event.target.files?.[0] ?? null;
-            setFile(nextFile);
+            invalidate(); setTranscript(""); setSilent(false); setFile(nextFile);
             if (nextFile) setTitle(safeTitleFromFile(nextFile.name));
             setStatus("idle");
             setError("");
@@ -279,39 +295,52 @@ export default function MediaUploadForm() {
             setStageResult(null);
             setStagingPayload(null);
             setProgress(0);
-            setApproved(false);
           }}
           required
-          disabled={busy || approved}
+          disabled={locked}
           style={{ padding: 12 }}
         />
       </label>
 
-      {!stageResult && !approved ? <button type="submit" disabled={busy} style={{ padding: 14, fontSize: 16, fontWeight: 700 }}>{buttonLabel}</button> : null}
+      {editing && <>
+        <label><input type="checkbox" checked={silent} disabled={locked} onChange={e=>{invalidate();setSilent(e.target.checked);}}/> Make a silent, title-led cut and remove all original audio</label>
+        {!silent && <>
+          <button type="button" onClick={draft} disabled={locked||!file||!!transcript}>
+            {status==="transcribing"?"Transcribing on device…":"Draft English captions"}
+          </button>
+          <small>Downloads free Whisper model and runtime files (about 65 MB). Audio stays on this device. Correct any errors before rendering.</small>
+        </>}
+        {!silent && <label>Speech captions (SRT)
+          <textarea style={{width:"100%",fontSize:16}} rows={6} maxLength={24000} disabled={locked} value={transcript}
+            placeholder={"1\n00:00:00,000 --> 00:00:03,000\nExact spoken words"}
+            onChange={e=>{invalidate();setTranscript(e.target.value);}}/>
+        </label>}
+        <small>Keep the tab visible. Spoken edits retain the original voice and cut long gaps between cues. Verify timing, subject, disclosure and rights before staging.</small>
+        {!cut && <button type="button" onClick={prepare} disabled={locked||!file} style={{padding:14}}>
+          {status==="editing"?"Editing "+progress+"%":"Create edited preview"}
+        </button>}
+        {cut && <CutPreview cut={cut} plan={plan} onLookup={lookup} busy={busy}/>}
+        {plan && !stageResult && !stagingPayload && <label><input type="checkbox" disabled={locked} checked={checked} onChange={e=>setChecked(e.target.checked)}/> I checked the edit and captions and want to store the edited MP4 for review only.</label>}
+      </>}
+      {!stageResult && !stagingPayload && (!editing || (plan && !cut.codec.includes("opus"))) ? <button type="submit" disabled={busy || (editing && !checked)} style={{ padding: 14, fontSize: 16, fontWeight: 700 }}>{buttonLabel}</button> : null}
 
       {busy ? <p aria-live="polite" style={{ margin: 0 }}>Keep this page open until the current step finishes.</p> : null}
       {error ? <p role="alert" style={{ color: "crimson" }}>{error}</p> : null}
 
       {result?.url ? (
         <div style={{ padding: 16, border: "1px solid currentColor", borderRadius: 12 }}>
-          <strong>Public MP4 ready</strong>
+          <strong>{editing && !stageResult ? "Verifying storage and queue" : "Public MP4 ready"}</strong>
           <p style={{ overflowWrap: "anywhere" }}><a href={result.url} target="_blank" rel="noreferrer">{result.url}</a></p>
           {stageResult ? (
             <>
-              <p><strong>Ready for owner review.</strong> Watch this exact MP4 before approving it.</p>
+              <p><strong>Ready for owner review.</strong> Review the exact MP4 before requesting a Buffer draft. Missing links or accounts still block release.</p>
               <video src={result.url} controls playsInline preload="metadata" style={{ width: "100%", maxWidth: 420, borderRadius: 10, background: "black" }} />
               <p>Research campaign: <code>{stageResult.campaignId}</code></p>
-              {!approved ? (
-                <button type="button" disabled={busy || !accessCode} onClick={approveCurrentVideo} style={{ padding: 14, fontWeight: 800, background: "#2563eb", color: "white", border: 0, borderRadius: 8 }}>
-                  BLUE APPROVE + LAUNCH
-                </button>
-              ) : (
-                <p role="status"><strong>APPROVED + LAUNCH DISPATCHED.</strong> YouTube and TikTok are now handled automatically. YouTube audience: not made for kids.</p>
-              )}
+              <p><a href="/owner-dashboard">Open owner dashboard</a></p>
             </>
           ) : stagingPayload ? (
             <>
-              <p>The upload is safe. Research staging did not finish, so do not upload it again.</p>
+              <p>Verification or staging is incomplete. Retry the checks without uploading again. If the mismatch persists, reconcile the URL in the owner dashboard.</p>
               <button type="button" disabled={busy || !accessCode} onClick={retryStage} style={{ padding: 12, fontWeight: 700 }}>Retry research staging only</button>
             </>
           ) : null}

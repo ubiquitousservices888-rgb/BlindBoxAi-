@@ -4,31 +4,22 @@ import { fileURLToPath } from "node:url";
 import {
   DISCLOSURE,
   assertArtifactIsSecretFree,
-  assertProductionContext,
   buildSeriesIdentity,
   candidatePreview,
-  createBufferImagePost,
   createCandidate,
-  finalizeProductState,
   markFailedIfStaged,
   markStaged,
-  publicationIsComplete,
   saveGithubState,
   selectNextProduct,
-  updatePublicationState,
   validateCandidateHash,
   validatePublishableText,
   verifyLiveUrl,
 } from "../lib/daily-product-pipeline.mjs";
 import { evaluateAffiliateEligibility } from "../lib/market-eligibility.mjs";
 import {
-  assertBufferOrganizationId,
   assertCandidateCtas,
-  discoverScopedBufferChannels,
-  findExistingBufferPostPaginated,
   hardenCandidateForPublishing,
   loadGithubStatePaginated,
-  verifyExclusiveEnvironmentGate,
 } from "../lib/daily-product-publish-safety.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -133,81 +124,6 @@ async function preflight() {
   console.log(`PREFLIGHT_OK: ${candidate.productId}`);
   return candidate;
 }
-function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
-
-async function publish() {
-  const organizationId = assertBufferOrganizationId(env.BUFFER_ORGANIZATION_ID);
-  assertProductionContext({ token: env.BUFFER_API_TOKEN, environmentName: env.PRODUCTION_ENVIRONMENT });
-  if (!repo || !githubToken) throw new Error("Publish requires GITHUB_REPOSITORY and GITHUB_TOKEN");
-  await verifyExclusiveEnvironmentGate({
-    repo,
-    token: githubToken,
-    expectedReviewer: env.PRODUCTION_REVIEWER ?? "ubiquitousservices888-rgb",
-  });
-  const candidate = await preflight();
-  const loaded = await loadGithubStatePaginated({ repo, token: githubToken });
-  let state = loaded.state;
-  const stateEntry = state.products?.[candidate.productId];
-  if (!stateEntry || !["STAGED", "PARTIAL"].includes(stateEntry.status) || stateEntry.candidateHash !== candidate.candidateHash) {
-    throw new Error("Approved artifact does not match persistent STAGED/PARTIAL state");
-  }
-  const channels = (await discoverScopedBufferChannels({
-    token: env.BUFFER_API_TOKEN,
-    organizationId,
-  })).filter((channel) => candidate.captions[channel.service]);
-  if (!channels.length) {
-    state = finalizeProductState(state, candidate, []);
-    await saveGithubState({ repo, token: githubToken, issue: loaded.issue, state });
-    throw new Error("No compatible connected Buffer channels found in configured organization");
-  }
-
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    for (const channel of channels) {
-      if (publicationIsComplete(state, candidate, channel)) continue;
-      const text = candidate.captions[channel.service];
-      try {
-        const existing = await findExistingBufferPostPaginated({
-          token: env.BUFFER_API_TOKEN,
-          organizationId,
-          channelId: channel.id,
-          text,
-        });
-        const post = existing ?? await createBufferImagePost({
-          token: env.BUFFER_API_TOKEN,
-          channelId: channel.id,
-          text,
-          graphicUrl: candidate.graphicUrl,
-        });
-        state = updatePublicationState(state, candidate, channel, {
-          status: "published",
-          externalId: post.id,
-          deduplicated: Boolean(existing),
-          error: null,
-        });
-      } catch (error) {
-        state = updatePublicationState(state, candidate, channel, {
-          status: "failed",
-          externalId: null,
-          deduplicated: false,
-          error: String(error.message ?? error).slice(0, 500),
-        });
-      }
-      await saveGithubState({ repo, token: githubToken, issue: loaded.issue, state });
-    }
-    const failures = channels.filter((channel) => !publicationIsComplete(state, candidate, channel));
-    if (!failures.length) break;
-    if (attempt < 3) await sleep(1000 * (2 ** (attempt - 1)));
-  }
-
-  state = finalizeProductState(state, candidate, channels);
-  await saveGithubState({ repo, token: githubToken, issue: loaded.issue, state });
-  const entry = state.products[candidate.productId];
-  const lines = Object.values(entry.publications ?? {}).map((result) => `- ${result.service} / ${result.name}: **${result.status}**${result.externalId ? ` · ${result.externalId}` : ""}${result.error ? ` · ${result.error}` : ""}`);
-  writeSummary(`## Publish result — ${candidate.name}\n\nState: **${entry.status}**\n\n${lines.join("\n")}`);
-  console.log(`${entry.status}: ${candidate.productId}`);
-  if (entry.status !== "PUBLISHED") process.exitCode = 2;
-}
-
 async function localValidate() {
   const failures = [];
   let eligible = 0;
@@ -243,6 +159,6 @@ if (command === "stage") await stage();
 else if (command === "mark-staged") await markCandidateStaged();
 else if (command === "mark-failed") await markFailed();
 else if (command === "preflight") await preflight();
-else if (command === "publish") await publish();
+else if (command === "publish") throw new Error("Legacy Buffer image publishing retired");
 else if (command === "validate") await localValidate();
 else throw new Error(`Unknown daily-product command: ${command}`);

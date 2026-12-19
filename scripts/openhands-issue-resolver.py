@@ -13,6 +13,8 @@ import sys
 
 PROTECTED_PREFIXES = (
     ".github/", "supabase/", "app/api/", "scripts/publish-",
+    "lib/review-", "lib/buffer-", "lib/payment-", "lib/pro-",
+    "app/shop/", "app/pro/", "app/owner-dashboard/", "app/media-upload/",
     "scripts/owner-", "lib/owner-", "lib/affiliate-",
     "lib/ebay-", "lib/stripe-", "tests/fixtures/secrets",
 )

@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { allSeries, getSeries, ebayOutboundPath } from "../../../lib/data";
 import { evaluateAffiliateEligibility, PUBLIC_PRICE_FRESHNESS_DAYS } from "../../../lib/market-eligibility.mjs";
-import { normalizeCampaignId, normalizeSource } from "../../../lib/campaign-attribution.mjs";
+import { figureHasUnreviewedIdentity } from "../../../lib/epn-figure-guard.mjs";
+import { normalizeCampaignId, resolveLandingSource } from "../../../lib/campaign-attribution.mjs";
 import FakeCheck from "../../_components/FakeCheck";
 import LiveEbayListings from "../../_components/LiveEbayListings";
 
@@ -56,8 +57,8 @@ export async function generateMetadata({ params }) {
 export default async function SeriesPage({ params, searchParams }) {
   const { slug } = await params;
   const query = await searchParams;
-  const campaignId = normalizeCampaignId(query?.campaign);
-  const source = normalizeSource(query?.source || query?.utm_source);
+  const campaignId = normalizeCampaignId(query?.campaign) || normalizeCampaignId(query?.utm_campaign);
+  const source = resolveLandingSource(query?.source, query?.utm_source);
   const attribution = { campaignId, source };
   const s = getSeries(slug);
   if (!s) return <main><h1>Series not found</h1><p><Link href="/">← All series</Link></p></main>;
@@ -67,6 +68,8 @@ export default async function SeriesPage({ params, searchParams }) {
   const now = new Date();
   const eligibility = evaluateAffiliateEligibility(s, { now });
   const verifiedByFigure = new Map(eligibility.verifiedMarketRecords.map((record) => [record.figure, record]));
+  // A generic series-wide listing search cannot guarantee a reviewed figure.
+  const liveListingsEligible = s.figures.length > 0 && s.figures.every(f => !figureHasUnreviewedIdentity(f) && verifiedByFigure.has(f.name));
   const checkedAt = latestEvidenceDate(s);
   const ageDays = checkedAt ? Math.floor((now.getTime() - checkedAt.getTime()) / 86400000) : null;
   const stale = ageDays != null && ageDays > PUBLIC_PRICE_FRESHNESS_DAYS;
@@ -103,7 +106,8 @@ export default async function SeriesPage({ params, searchParams }) {
           <tbody>
             {s.figures.map(f => {
               const marketRecord = verifiedByFigure.get(f.name);
-              const verified = Boolean(marketRecord);
+              const identityReviewed = !figureHasUnreviewedIdentity(f);
+              const verified = Boolean(marketRecord) && identityReviewed;
               const freshnessText = marketRecord?.freshnessStatus === "fresh"
                 ? `fresh · latest ${displaySaleDate(marketRecord.latestSaleAt)}`
                 : marketRecord?.freshnessStatus === "dated"
@@ -129,14 +133,16 @@ export default async function SeriesPage({ params, searchParams }) {
                   )}
                 </td>
                 <td>
-                  <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                    <a className="ebay" href={ebayOutboundPath(s.slug, f.name, "sold", attribution)} target="_blank" rel="sponsored nofollow noopener">
-                      View sold comps on eBay ↗
-                    </a>
-                    <a className="ebay" href={ebayOutboundPath(s.slug, f.name, "active", attribution)} target="_blank" rel="sponsored nofollow noopener">
-                      View active listings on eBay ↗
-                    </a>
-                  </div>
+                  {identityReviewed
+                    ? <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                        {verified ? <a className="ebay" href={ebayOutboundPath(s.slug, f.name, "active", attribution)} target="_blank" rel="sponsored nofollow noopener">
+                          Shop active listings on eBay ↗
+                        </a> : <span className="nodata">Active listing links require reviewed market evidence</span>}
+                        <a className="ebay" href={ebayOutboundPath(s.slug, f.name, "sold", attribution)} target="_blank" rel="sponsored nofollow noopener">
+                          Check completed sales on eBay ↗
+                        </a>
+                      </div>
+                    : <span className="nodata">Listing links unavailable until figure evidence is reviewed</span>}
                 </td>
               </tr>;
             })}
@@ -144,7 +150,7 @@ export default async function SeriesPage({ params, searchParams }) {
         </table>
       </section>
 
-      <LiveEbayListings seriesSlug={s.slug} campaignId={campaignId} source={source} />
+      {liveListingsEligible && <LiveEbayListings seriesSlug={s.slug} campaignId={campaignId} source={source} />}
 
       {checklist.length > 0 && (
         <section className="block">
