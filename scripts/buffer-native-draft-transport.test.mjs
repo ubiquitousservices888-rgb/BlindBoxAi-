@@ -85,3 +85,15 @@ test('readback requires viewPost and permits only link and note actions alongsid
     }
   }
 });
+
+test('reject even empty query and fragment delimiters before sending reviewed media', async () => {
+  for (const service of ['youtube', 'tiktok']) {
+    for (const suffix of ['?', '#', '?#']) {
+      const { transport, input, calls } = fixture(service);
+      input.assets[0].video.url += suffix;
+      assert.throws(() => transport.validate(input), /Unsafe draft source/);
+      await assert.rejects(transport.send(input), /Unsafe draft source/);
+      assert.equal(calls.length, 0);
+    }
+  }
+});
