@@ -197,6 +197,8 @@ test("review index combines offline evidence and repair checks without promoting
     assert.ok(index.regressionTests.includes("tools/rea-funnel-audit/audit.test.mjs"));
     assert.equal(index.repair.passed, 4);
     assert.equal(index.repair.failed, 0);
+    assert.equal(index.repair.browserPassed, 6);
+    assert.equal(index.repair.browserFailed, 0);
     assert.equal(index.actionAuthority, "none");
     assert.equal(index.state, "READY_FOR_REVIEW");
     assert.equal(index.publishAutomatically, false);
@@ -271,4 +273,40 @@ test("no private learning enters the public feed or triggers a request, even wit
   assert.equal(request.mock.callCount(), 0);
   assert.deepEqual(buildPublicAiFamilyFeed({ generatedAt }), before);
   assert.doesNotMatch(JSON.stringify(before), /private-marker|4957070526|issuecomment-7805907498/);
+});
+
+test("browser-only regression is not labelled an EPN failure and remains actionable", () => {
+  assert.deepEqual(reviewFocus(audit([]), { failed: 0, browserFailed: 2, placeholders: [] }), {
+    reviewReasons: ["browser_boundary_regression"],
+    regressionTests: ["scripts/blindbox-repair-bot.test.mjs"],
+  });
+});
+
+test("learning CLI exits nonzero for an isolated browser boundary regression", () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "blindbox-learning-regression-"));
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+  const directory = path.join(temp, "tools", "rea-funnel-audit");
+  try {
+    for (const dir of ["lib", "data", "agents"]) fs.symlinkSync(path.join(root, dir), path.join(temp, dir), "dir");
+    fs.mkdirSync(directory, { recursive: true });
+    for (const name of ["audit.mjs", "audit.cpp", "learning.mjs", "decisions.json"]) {
+      fs.copyFileSync(path.join(root, "tools", "rea-funnel-audit", name), path.join(directory, name));
+    }
+    fs.mkdirSync(path.join(temp, "scripts"));
+    fs.copyFileSync(path.join(root, "scripts", "blindbox-repair-bot.mjs"), path.join(temp, "scripts", "blindbox-repair-bot.mjs"));
+    const policyModule = new URL("../../scripts/browser-audit-policy.mjs", import.meta.url).href;
+    fs.writeFileSync(path.join(temp, "scripts", "browser-audit-policy.mjs"),
+      'export { validatePolicy } from ' + JSON.stringify(policyModule) + '; export function browserRequestAllowed() { return false; }');
+    const input = path.join(temp, "fixture.json");
+    fs.writeFileSync(input, "[]");
+    const result = spawnSync(process.execPath, [path.join(directory, "audit.mjs"), "--input", input, "--kind", "fixture", "--index"],
+      { cwd: temp, encoding: "utf8", timeout: 30000, env: { PATH: process.env.PATH } });
+    assert.equal(result.status, 1, result.stderr);
+    const index = JSON.parse(result.stdout);
+    assert.deepEqual(index.repair, { passed: 4, failed: 0, browserPassed: 5, browserFailed: 1 });
+    assert.ok(index.reviewReasons.includes("browser_boundary_regression"));
+    assert.ok(!index.reviewReasons.includes("epn_behavior_regression"));
+    assert.equal(index.actionAuthority, "none");
+    assert.equal(index.publishAutomatically, false);
+  } finally { fs.rmSync(temp, { recursive: true, force: true }); }
 });

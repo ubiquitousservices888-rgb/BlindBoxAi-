@@ -315,3 +315,32 @@ test("affiliate validation rejects credentials and nonstandard ports", async () 
   assert.equal(result, null)
   assert.equal(calls, 0)
 })
+
+test("actual request handler distinguishes blocked reads and non-read methods without relaxing navigation", async () => {
+  const { createReadOnlyRouteHandler } = await import("./browser-audit-policy.mjs");
+  const counts = { blockedReadRequests: 0, blockedWriteRequests: 0 };
+  const handle = createReadOnlyRouteHandler(policy, counts, () => 5000);
+  const simulate = async ({ method = "GET", url = policy.site + "/ask", type = "document", navigation = true, status = 200 } = {}) => {
+    const calls = [];
+    const response = { status: () => status, dispose: async () => calls.push("dispose") };
+    await handle({
+      request: () => ({ method: () => method, url: () => url, resourceType: () => type, isNavigationRequest: () => navigation }),
+      abort: async reason => calls.push("abort:" + reason),
+      fetch: async options => { assert.deepEqual(options, { maxRedirects: 0, timeout: 5000 }); calls.push("fetch"); return response; },
+      fulfill: async options => { assert.equal(options.response, response); calls.push("fulfill"); },
+    });
+    return calls;
+  };
+  for (const type of ["stylesheet", "image", "font", "script", "xhr"]) {
+    assert.deepEqual(await simulate({ type, navigation: false }), ["abort:blockedbyclient"]);
+  }
+  assert.deepEqual(await simulate({ url: policy.site + "/api/out/ebay" }), ["abort:blockedbyclient"]);
+  assert.deepEqual(await simulate({ url: "https://example.invalid/" }), ["abort:blockedbyclient"]);
+  assert.deepEqual(await simulate({ method: "POST" }), ["abort:blockedbyclient"]);
+  assert.deepEqual(await simulate({ method: "DELETE", type: "xhr", navigation: false }), ["abort:blockedbyclient"]);
+  assert.deepEqual(counts, { blockedReadRequests: 7, blockedWriteRequests: 2 });
+  assert.deepEqual(await simulate(), ["fetch", "fulfill", "dispose"]);
+  assert.deepEqual(await simulate({ method: "HEAD" }), ["fetch", "fulfill", "dispose"]);
+  assert.deepEqual(await simulate({ status: 302 }), ["fetch", "abort:blockedbyclient", "dispose"]);
+  assert.deepEqual(counts, { blockedReadRequests: 7, blockedWriteRequests: 2 });
+});

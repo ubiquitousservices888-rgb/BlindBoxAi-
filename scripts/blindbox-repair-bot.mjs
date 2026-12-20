@@ -80,7 +80,7 @@ export async function scanRoot(root) {
   if (!catalog.length) throw new Error('No series catalog files found');
   const report = diagnoseEpn({ resolveTarget: resolveReadonlyEbayOutboundTarget, evaluateEligibility: evaluateAffiliateEligibility, invalidIdentity: figureHasUnreviewedIdentity, catalog });
   const { browserRequestAllowed, validatePolicy } =
-    await load('scripts/browser-use-blindbox-audit.mjs');
+    await load('scripts/browser-audit-policy.mjs');
   const policy = JSON.parse(readFileSync(
     join(root, 'agents/blindbox-agent-memory.json'), 'utf8'));
   validatePolicy(policy);
@@ -98,7 +98,7 @@ export async function scanRoot(root) {
     ok: browserRequestAllowed(url, method, policy) === expected
   }));
   report.browserFailed = report.browserChecks.filter(c => !c.ok).length;
-  report.failed += report.browserFailed;
+  report.browserPassed = report.browserChecks.filter(c => c.ok).length;
   return report;
 }
 
@@ -109,11 +109,19 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.log('SUMMARY ' + report.passed + ' passed / ' + report.failed + ' failed; ' + report.placeholders.length + ' placeholder or malformed identities');
     console.log(report.limitations.join('\n'));
     if (process.argv[3]) writeFileSync(process.argv[3], JSON.stringify(report, null, 2) + '\n');
-    if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, '## Offline EPN behavior diagnostic\n\n' + report.checks.map(c => '- ' + (c.ok ? 'PASS ' : 'FAIL ') + c.id).join('\n') + '\n\n' + report.limitations.join('\n') + '\n', { flag: 'a' });
+    if (process.env.GITHUB_STEP_SUMMARY) {
+      const checkLines = checks => checks.map(c => '- ' + (c.ok ? 'PASS ' : 'FAIL ') + c.id).join('\n');
+      writeFileSync(process.env.GITHUB_STEP_SUMMARY,
+        '## Offline EPN behavior diagnostic\n\n' + checkLines(report.checks) +
+        '\n\n## Offline browser boundary diagnostic\n\n' + checkLines(report.browserChecks) +
+        '\n\n' + report.limitations.join('\n') +
+        '\nBrowser boundary checks do not verify a live or fully rendered page.\n', { flag: 'a' });
+    }
     for (const check of report.browserChecks ?? []) {
       console.log((check.ok ? 'PASS ' : 'FAIL ') + check.id);
     }
-    process.exitCode = report.failed ? 1 : 0;
+    console.log('BROWSER SUMMARY ' + report.browserPassed + ' passed / ' + report.browserFailed + ' failed');
+    process.exitCode = (report.failed || report.browserFailed) ? 1 : 0;
   } catch (error) {
     console.error('ERROR ' + (error instanceof Error ? error.message : 'Unknown failure'));
     process.exitCode = 2;

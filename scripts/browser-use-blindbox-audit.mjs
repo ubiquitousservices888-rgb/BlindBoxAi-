@@ -3,7 +3,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { chromium } from "@playwright/test";
+import { browserRequestAllowed, createReadOnlyRouteHandler, maxRoutesFromPolicy, validatePolicy } from "./browser-audit-policy.mjs";
+export { browserRequestAllowed, maxRoutesFromPolicy, validatePolicy };
+
 import { getSeries } from "../lib/data.js";
 import { getRevenueOffer } from "../lib/revenue-offers.js";
 
@@ -18,36 +20,9 @@ const INTERNAL_AFFILIATE_PATHS = new Set(["/api/out/ebay", "/api/out/ebay-live"]
 const LIVE_AFFILIATE_PATH = "/api/out/ebay-live";
 
 
-export function browserRequestAllowed(raw, method, policy) {
-  try {
-    if (method !== "GET" && method !== "HEAD") return false;
-    const u = new URL(raw);
-    if (u.origin !== "https://www.blindboxai.com") return false;
-    if (u.origin !== new URL(policy.site).origin) return false;
-    if (u.username || u.password || u.port) return false;
-    if (u.search || u.hash) return false;
-    if (raw !== u.origin + u.pathname) return false;
-    if ([...u.pathname].some(c => !"abcdefghijklmnopqrstuvwxyz0123456789_-/".includes(c))) return false;
-    if (/^\/(?:api|owner|admin|auth|account|checkout|login|dashboard)/i.test(u.pathname)) return false;
-    const scope = policy.auditScope;
-    return scope.routes.includes(u.pathname) ||
-      scope.discoverPrefixes.some(prefix =>
-        ["/series/", "/tools/buy-or-pass/", "/price/"].includes(prefix) &&
-        u.pathname.startsWith(prefix) &&
-        u.pathname.length > prefix.length
-      );
-  } catch {
-    return false;
-  }
-}
 
-export function maxRoutesFromPolicy(policy) {
-  const raw = Number(policy?.auditScope?.maxDiscoveredRoutes ?? 12);
-  if (!Number.isInteger(raw) || raw < 1 || raw > 25) {
-    throw new Error("auditScope.maxDiscoveredRoutes must be an integer from 1 to 25.");
-  }
-  return raw;
-}
+
+
 
 export function timeoutFromEnv(env = process.env) {
   const raw = env.BROWSER_USE_TIMEOUT_MS ?? "180000";
@@ -155,38 +130,7 @@ async function stopBrowser(apiKey, browserId, deadline) {
   throw new Error(`Browser Use browser stop could not be confirmed: ${lastError?.message ?? "unknown error"}`);
 }
 
-export function validatePolicy(policy) {
-  if (policy?.site !== "https://www.blindboxai.com") {
-    throw new Error("Policy must target canonical https://www.blindboxai.com");
-  }
-  if (policy?.defaultMode !== "read_only") throw new Error("Policy defaultMode must be read_only");
-  if (!Array.isArray(policy?.ownerApprovalRequired) || policy.ownerApprovalRequired.length === 0) {
-    throw new Error("ownerApprovalRequired cannot be empty");
-  }
-  if (!Array.isArray(policy?.neverStore) || policy.neverStore.length === 0) {
-    throw new Error("neverStore cannot be empty");
-  }
-  if (!Array.isArray(policy?.auditScope?.routes) || !policy.auditScope.routes.includes("/ask")) {
-    throw new Error("Audit routes must include /ask");
-  }
-  if (!Array.isArray(policy?.auditScope?.discoverPrefixes) || policy.auditScope.discoverPrefixes.length === 0) {
-    throw new Error("auditScope.discoverPrefixes cannot be empty");
-  }
-  if (!Array.isArray(policy?.auditScope?.checks) || policy.auditScope.checks.length === 0) {
-    throw new Error("Audit checks cannot be empty");
-  }
-  if (!Array.isArray(policy?.affiliateChecks?.allowedOutboundHosts) || policy.affiliateChecks.allowedOutboundHosts.length === 0) {
-    throw new Error("affiliateChecks.allowedOutboundHosts cannot be empty");
-  }
-  if (!Array.isArray(policy?.affiliateChecks?.requiredQueryParameters) || policy.affiliateChecks.requiredQueryParameters.length === 0) {
-    throw new Error("affiliateChecks.requiredQueryParameters cannot be empty");
-  }
-  if (!Array.isArray(policy?.affiliateChecks?.preferredTrackingParameters)) {
-    throw new Error("affiliateChecks.preferredTrackingParameters must be an array");
-  }
-  maxRoutesFromPolicy(policy);
-  return true;
-}
+
 
 export function inspectAffiliateUrl(raw, policy) {
   let parsed;
@@ -381,6 +325,9 @@ export async function runReadOnlyAudit({ env = process.env } = {}) {
   const apiKey = env.BROWSER_USE_API_KEY;
   if (!apiKey) throw new Error("BROWSER_USE_API_KEY is required. Do not paste it into source or chat.");
 
+  // Load the browser dependency only on the explicitly approved live path,
+  // before making any billable provider request.
+  const { chromium } = await import("@playwright/test");
   const timeoutMs = timeoutFromEnv(env);
   const startedAt = Date.now();
   const deadline = startedAt + timeoutMs;
@@ -409,38 +356,10 @@ export async function runReadOnlyAudit({ env = process.env } = {}) {
       javaScriptEnabled: false
     })
     await context.routeWebSocket("**/*", ws => ws.close())
-    let blockedWriteRequests = 0;
-
-    await context.route("**/*", async (route) => {
-      if (!route.request().isNavigationRequest() ||
-          route.request().resourceType() !== "document" ||
-          !browserRequestAllowed(
-            route.request().url(),
-            route.request().method(),
-            policy
-          )) {
-        blockedWriteRequests += 1;
-        await route.abort("blockedbyclient");
-        return;
-      }
-      try {
-        const response = await route.fetch({
-          maxRedirects: 0,
-          timeout: remainingMs(deadline, 10000)
-        })
-        try {
-          if (response.status() >= 300 && response.status() < 400) {
-            await route.abort("blockedbyclient")
-          } else {
-            await route.fulfill({ response })
-          }
-        } finally {
-          await response.dispose()
-        }
-      } catch {
-        await route.abort("blockedbyclient").catch(() => {})
-      }
-    });
+    const blockedRequests = { blockedReadRequests: 0, blockedWriteRequests: 0 };
+    await context.route("**/*", createReadOnlyRouteHandler(
+      policy, blockedRequests, () => remainingMs(deadline, 10000),
+    ));
 
     const page = context.pages()[0] ?? await context.newPage();
     const queue = policy.auditScope.routes.map((route) => new URL(route, policy.site).toString());
@@ -482,7 +401,8 @@ export async function runReadOnlyAudit({ env = process.env } = {}) {
       browserId,
       pages: pages.map(({ sameOriginLinks, ...item }) => item),
       affiliateLinks,
-      blockedWriteRequests,
+      ...blockedRequests,
+      coverage: "document-and-link-only",
       summary: {
         pagesVisited: pages.length,
         failedPages: pages.filter((item) => !item.ok).length,
@@ -558,7 +478,9 @@ async function main() {
   console.log(`Failed pages: ${report.summary.failedPages}`);
   console.log(`Affiliate links checked without opening: ${report.summary.affiliateLinksCheckedWithoutOpening}`);
   console.log(`Invalid affiliate links: ${report.summary.invalidAffiliateLinks}`);
-  console.log(`Blocked write requests: ${report.blockedWriteRequests}`);
+  console.log(`Blocked GET/HEAD requests: ${report.blockedReadRequests}`);
+  console.log(`Blocked non-GET/HEAD requests: ${report.blockedWriteRequests}`);
+  console.log("Coverage: document and link checks only; subresources and JavaScript are blocked.");
   if (report.summary.failedPages > 0 || report.summary.invalidAffiliateLinks > 0 || report.summary.timedOut) process.exitCode = 1;
 }
 

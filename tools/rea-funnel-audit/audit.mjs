@@ -146,7 +146,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       const policy = parseJson(readBytes(new URL("../../agents/blindbox-agent-memory.json", import.meta.url)));
       const result = await buildLearningIndex(report, decisions, policy);
       console.log(JSON.stringify(result, null, 2));
-      if (result.repair.failed) process.exitCode = 1;
+      if (result.repair.failed || result.repair.browserFailed) process.exitCode = 1;
     } else {
       console.log(JSON.stringify({ ...report, inputSha256: createHash("sha256").update(bytes).digest("hex") }, null, 2));
     }
