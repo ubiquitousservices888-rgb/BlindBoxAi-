@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  browserRequestAllowed,
   inspectAffiliateUrl,
   maxRoutesFromPolicy,
   paidRunAllowed,
@@ -274,4 +275,114 @@ test("live eBay route does not expose a quota-consuming HEAD validator and sanit
     itemAffiliateWebUrl: "https://www.ebay.com/itm/123?mkevt=1&mkcid=1&mkrid=711-53200-19255-0&campid=1234567890&toolid=10001&customid=fixture-audit",
   });
   assert.equal(safe.affiliateUrl, "https://www.ebay.com/itm/123?mkevt=1&mkcid=1&mkrid=711-53200-19255-0&campid=1234567890&toolid=10001&customid=fixture-audit");
+});
+
+
+test("browser request boundary rejects unsafe destinations", () => {
+  const origin = policy.site
+  assert.equal(browserRequestAllowed(origin + "/ask", "GET", policy), true)
+  for (const route of [
+    "/api/out/ebay",
+    "/api/out/ebay-live",
+    "/api/cron/epn-sync",
+    "/owner-dashboard",
+    "/admin",
+    "/auth"
+  ]) {
+    assert.equal(browserRequestAllowed(origin + route, "GET", policy), false)
+  }
+  assert.equal(browserRequestAllowed(origin, "POST", policy), false)
+  assert.equal(browserRequestAllowed("https://www.ebay.com", "GET", policy), false)
+  assert.equal(browserRequestAllowed("https://user:pass@www.blindboxai.com", "GET", policy), false)
+  assert.equal(browserRequestAllowed("https://www.blindboxai.com:8443", "GET", policy), false)
+  assert.equal(browserRequestAllowed("invalid", "GET", policy), false)
+})
+
+test("affiliate validation rejects credentials and nonstandard ports", async () => {
+  for (const url of [
+    "https://user:pass@www.ebay.com/itm/123?campid=abc&toolid=10001",
+    "https://www.ebay.com:8443/itm/123?campid=abc&toolid=10001"
+  ]) {
+    assert.equal(inspectAffiliateUrl(url, policy).valid, false)
+  }
+
+  let calls = 0
+  const result = await resolveAffiliateHref(
+    "https://user:pass@www.blindboxai.com/api/out/ebay",
+    policy,
+    { fetchImpl: async () => { calls++ } }
+  )
+  assert.equal(result, null)
+  assert.equal(calls, 0)
+})
+
+test("actual request handler distinguishes blocked reads and non-read methods without relaxing navigation", async () => {
+  const { createReadOnlyRouteHandler } = await import("./browser-audit-policy.mjs");
+  const counts = { blockedReadRequests: 0, blockedWriteRequests: 0 };
+  const handle = createReadOnlyRouteHandler(policy, counts, () => 5000);
+  const simulate = async ({ method = "GET", url = policy.site + "/ask", type = "document", navigation = true, status = 200 } = {}) => {
+    const calls = [];
+    const response = { status: () => status, dispose: async () => calls.push("dispose") };
+    await handle({
+      request: () => ({ method: () => method, url: () => url, resourceType: () => type, isNavigationRequest: () => navigation }),
+      abort: async reason => calls.push("abort:" + reason),
+      fetch: async options => { assert.deepEqual(options, { maxRedirects: 0, timeout: 5000 }); calls.push("fetch"); return response; },
+      fulfill: async options => { assert.equal(options.response, response); calls.push("fulfill"); },
+    });
+    return calls;
+  };
+  for (const type of ["stylesheet", "image", "font", "script", "xhr"]) {
+    assert.deepEqual(await simulate({ type, navigation: false }), ["abort:blockedbyclient"]);
+  }
+  assert.deepEqual(await simulate({ url: policy.site + "/api/out/ebay" }), ["abort:blockedbyclient"]);
+  assert.deepEqual(await simulate({ url: "https://example.invalid/" }), ["abort:blockedbyclient"]);
+  assert.deepEqual(await simulate({ method: "POST" }), ["abort:blockedbyclient"]);
+  assert.deepEqual(await simulate({ method: "DELETE", type: "xhr", navigation: false }), ["abort:blockedbyclient"]);
+  assert.deepEqual(counts, { blockedReadRequests: 7, blockedWriteRequests: 2 });
+  assert.deepEqual(await simulate(), ["fetch", "fulfill", "dispose"]);
+  assert.deepEqual(await simulate({ method: "HEAD" }), ["fetch", "fulfill", "dispose"]);
+  assert.deepEqual(await simulate({ status: 302 }), ["fetch", "abort:blockedbyclient", "dispose"]);
+  assert.deepEqual(counts, { blockedReadRequests: 7, blockedWriteRequests: 2 });
+});
+
+test("route policy cannot grant unreviewed exact destinations or discovery prefixes", () => {
+  for (const route of ["/purchase", "/logout", "/settings", "/api/out/ebay", "/series/seed"]) {
+    const changed = { ...policy, auditScope: { ...policy.auditScope, routes: [...policy.auditScope.routes, route] } };
+    assert.throws(() => validatePolicy(changed), /routes/i);
+    // Even if a caller skips validation, an unreviewed root route cannot reach the network.
+    if (!route.startsWith("/series/")) assert.equal(browserRequestAllowed(policy.site + route, "GET", changed), false);
+  }
+  const bad = { ...policy, auditScope: { ...policy.auditScope, discoverPrefixes: [...policy.auditScope.discoverPrefixes, "/settings/"] } };
+  assert.throws(() => validatePolicy(bad), /discoverPrefixes/);
+  assert.equal(browserRequestAllowed(policy.site + "/settings/profile", "GET", bad), false);
+  for (const route of policy.auditScope.routes) {
+    assert.equal(browserRequestAllowed(policy.site + route, "GET", policy), true);
+    assert.equal(browserRequestAllowed(policy.site + route, "HEAD", policy), true);
+  }
+  for (const prefix of policy.auditScope.discoverPrefixes) {
+    assert.equal(browserRequestAllowed(policy.site + prefix + "fixture-name", "GET", policy), true);
+    assert.equal(browserRequestAllowed(policy.site + prefix + "fixture-name/logout", "GET", policy), false);
+    assert.equal(browserRequestAllowed(policy.site + prefix + "fixture-name/", "GET", policy), false);
+  }
+  const narrowed = { ...policy, auditScope: { ...policy.auditScope, routes: ["/ask"], discoverPrefixes: ["/series/"] } };
+  assert.equal(validatePolicy(narrowed), true);
+  assert.equal(browserRequestAllowed(policy.site + "/", "GET", narrowed), false);
+  assert.equal(browserRequestAllowed(policy.site + "/price/fixture", "GET", narrowed), false);
+});
+
+test("closed route abort stays denied and does not escape the request handler", async () => {
+  const { createReadOnlyRouteHandler } = await import("./browser-audit-policy.mjs");
+  const counts = { blockedReadRequests: 0, blockedWriteRequests: 0 };
+  const handle = createReadOnlyRouteHandler(policy, counts, () => 5000);
+  let attempts = 0;
+  for (const method of ["GET", "POST"]) {
+    await assert.doesNotReject(handle({
+      request: () => ({ method: () => method, url: () => policy.site + "/purchase", resourceType: () => "document", isNavigationRequest: () => true }),
+      abort: async () => { attempts++; throw new Error("Target closed"); },
+      fetch: async () => assert.fail("blocked request must not fetch"),
+      fulfill: async () => assert.fail("blocked request must not fulfill"),
+    }));
+  }
+  assert.equal(attempts, 2);
+  assert.deepEqual(counts, { blockedReadRequests: 1, blockedWriteRequests: 1 });
 });

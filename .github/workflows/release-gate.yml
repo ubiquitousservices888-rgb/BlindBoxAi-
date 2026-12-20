@@ -58,6 +58,8 @@ jobs:
         run: npm run qa:boundaries
       - name: Run isolated module and safety tests
         run: npm run qa:unit
+      - name: Verify Repair Bot EPN behavior
+        run: node scripts/blindbox-repair-bot.mjs .
       - name: Prove independent database claim concurrency and role denials
         run: npm run qa:postgres
       - name: Run local HTTP service contract tests
