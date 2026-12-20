@@ -1,3 +1,8 @@
+// Reviewed public page entrypoints. Memory policy can narrow this scope but
+// cannot authorize new routes or route families.
+const SAFE_AUDIT_ROUTES = new Set(["/", "/ask", "/tools/buy-or-pass"]);
+const SAFE_DISCOVER_PREFIXES = new Set(["/series/", "/tools/buy-or-pass/", "/price/"]);
+
 export function browserRequestAllowed(raw, method, policy) {
   try {
     if (method !== "GET" && method !== "HEAD") return false;
@@ -10,11 +15,13 @@ export function browserRequestAllowed(raw, method, policy) {
     if ([...u.pathname].some(c => !"abcdefghijklmnopqrstuvwxyz0123456789_-/".includes(c))) return false;
     if (/^\/(?:api|owner|admin|auth|account|checkout|login|dashboard)/i.test(u.pathname)) return false;
     const scope = policy.auditScope;
-    return scope.routes.includes(u.pathname) ||
+    if (!Array.isArray(scope?.routes) || !Array.isArray(scope?.discoverPrefixes)) return false;
+    return (SAFE_AUDIT_ROUTES.has(u.pathname) && scope.routes.includes(u.pathname)) ||
       scope.discoverPrefixes.some(prefix =>
-        ["/series/", "/tools/buy-or-pass/", "/price/"].includes(prefix) &&
+        SAFE_DISCOVER_PREFIXES.has(prefix) &&
         u.pathname.startsWith(prefix) &&
-        u.pathname.length > prefix.length
+        // Each reviewed family has exactly one dynamic slug segment.
+        /^[a-z0-9_-]+$/.test(u.pathname.slice(prefix.length))
       );
   } catch {
     return false;
@@ -43,8 +50,14 @@ export function validatePolicy(policy) {
   if (!Array.isArray(policy?.auditScope?.routes) || !policy.auditScope.routes.includes("/ask")) {
     throw new Error("Audit routes must include /ask");
   }
+  if (!policy.auditScope.routes.every(route => SAFE_AUDIT_ROUTES.has(route))) {
+    throw new Error("auditScope.routes must contain only reviewed public entrypoints");
+  }
   if (!Array.isArray(policy?.auditScope?.discoverPrefixes) || policy.auditScope.discoverPrefixes.length === 0) {
     throw new Error("auditScope.discoverPrefixes cannot be empty");
+  }
+  if (!policy.auditScope.discoverPrefixes.every(prefix => SAFE_DISCOVER_PREFIXES.has(prefix))) {
+    throw new Error("auditScope.discoverPrefixes must contain only reviewed public route families");
   }
   if (!Array.isArray(policy?.auditScope?.checks) || policy.auditScope.checks.length === 0) {
     throw new Error("Audit checks cannot be empty");
@@ -74,7 +87,8 @@ export function createReadOnlyRouteHandler(policy, counts, timeout) {
         !browserRequestAllowed(request.url(), method, policy)) {
       if (read) counts.blockedReadRequests += 1;
       else counts.blockedWriteRequests += 1;
-      await route.abort("blockedbyclient");
+      // A closing page may already have cancelled this denied route.
+      await route.abort("blockedbyclient").catch(() => {});
       return;
     }
     try {
