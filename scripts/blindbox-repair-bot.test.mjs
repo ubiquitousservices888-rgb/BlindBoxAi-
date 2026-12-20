@@ -43,3 +43,39 @@ test('actual checkout resolver and catalog satisfy behavioral diagnostic', async
   assert.equal(report.failed, 0, JSON.stringify(report.checks));
   assert.equal(report.passed, 4);
 });
+
+test('diagnostic CLI separates browser failures from EPN counts and reports both in step summary', async () => {
+  const { mkdtempSync, mkdirSync, symlinkSync, writeFileSync, readFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { spawnSync } = await import('node:child_process');
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  const temp = mkdtempSync(join(tmpdir(), 'blindbox-browser-diagnostic-'));
+  try {
+    for (const dir of ['lib', 'data', 'agents']) symlinkSync(join(root, dir), join(temp, dir), 'dir');
+    mkdirSync(join(temp, 'scripts'));
+    const policyModule = new URL('./browser-audit-policy.mjs', import.meta.url).href;
+    const fixturePolicy = join(temp, 'scripts/browser-audit-policy.mjs');
+    const summary = join(temp, 'summary.md');
+    const resultFile = join(temp, 'result.json');
+    for (const broken of [false, true]) {
+      writeFileSync(fixturePolicy, broken
+        ? 'export { validatePolicy } from ' + JSON.stringify(policyModule) + '; export function browserRequestAllowed() { return false; }'
+        : 'export * from ' + JSON.stringify(policyModule) + ';');
+      writeFileSync(summary, '');
+      const result = spawnSync(process.execPath, [join(root, 'scripts/blindbox-repair-bot.mjs'), temp, resultFile],
+        { cwd: root, encoding: 'utf8', timeout: 15000, env: { PATH: process.env.PATH, GITHUB_STEP_SUMMARY: summary } });
+      assert.equal(result.status, broken ? 1 : 0, result.stderr);
+      const report = JSON.parse(readFileSync(resultFile, 'utf8'));
+      assert.equal(report.passed, 4);
+      assert.equal(report.failed, 0);
+      assert.equal(report.browserPassed, broken ? 5 : 6);
+      assert.equal(report.browserFailed, broken ? 1 : 0);
+      const markdown = readFileSync(summary, 'utf8');
+      assert.match(markdown, /## Offline EPN behavior diagnostic/);
+      assert.match(markdown, /## Offline browser boundary diagnostic/);
+      assert.match(markdown, new RegExp('- ' + (broken ? 'FAIL' : 'PASS') + ' browser-boundary-1'));
+      assert.match(result.stdout, new RegExp('BROWSER SUMMARY ' + (broken ? '5 passed / 1 failed' : '6 passed / 0 failed')));
+    }
+  } finally { rmSync(temp, { recursive: true, force: true }); }
+});

@@ -46,8 +46,9 @@ export function reviewFocus(report, repair) {
   if (a.receiptsNeedingReconciliation) reasons.push("receipt_reconciliation");
   if (reasons.length) regressionTests.push("tools/rea-funnel-audit/audit.test.mjs");
   if (repair.failed) reasons.push("epn_behavior_regression");
+  if (repair.browserFailed) reasons.push("browser_boundary_regression");
   if (repair.placeholders.length) reasons.push("catalog_identity_review");
-  if (repair.failed || repair.placeholders.length) regressionTests.push("scripts/blindbox-repair-bot.test.mjs");
+  if (repair.failed || repair.browserFailed || repair.placeholders.length) regressionTests.push("scripts/blindbox-repair-bot.test.mjs");
   return { reviewReasons: reasons, regressionTests };
 }
 
@@ -74,7 +75,8 @@ export async function buildLearningIndex(report, decisions, policy) {
     schema: "blindboxai.offline-learning/v1", state, actionAuthority: "none", publishAutomatically,
     evidenceStatus: report.evidenceStatus, providerVerification: "UNVERIFIED",
     ...reviewFocus(report, repair),
-    repair: { passed: repair.passed, failed: repair.failed },
+    repair: { passed: repair.passed, failed: repair.failed,
+      browserPassed: repair.browserPassed, browserFailed: repair.browserFailed },
     family: {
       topic: "workflow_regressions", metrics: scorecard.metrics,
       sharePrivateData: aiFamily.sharePrivateData, automaticExternalSubmission: aiFamily.automaticExternalSubmission,
