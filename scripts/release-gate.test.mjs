@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createServer } from "node:http";
 
 import {
   auditEpnUrl,
@@ -60,4 +61,78 @@ test("EPN customid cannot exceed eBay's limit", () => {
     () => buildEbaySearchUrl({ query: "POP MART HIRONO", kind: "active", campid, customId: "x".repeat(257) }),
     /customid/,
   );
+});
+
+test("Macaron smoke uses only bounded first-party HEAD requests and rejects obsolete names", async () => {
+  const { verifyMacaronAffiliateDestinations } = await import("./qa-macaron-affiliate.mjs");
+  const figures = ["Sesame Bean", "Sea Salt Coconut", "Green Grape", "Lychee Berry", "Soymilk", "Toffee", "Chestnut Cocoa"];
+  const href = figure => "/api/out/ebay?" + new URLSearchParams({
+    series: "labubu-the-monsters-exciting-macaron", figure, kind: "sold",
+    placement: "series_table", itemSlug: figure,
+  }).toString();
+  const html = figures.map(figure => '<a href="' + href(figure).replaceAll("&", "&amp;") + '">Sold comps</a>').join("");
+  const requests = [];
+  const fetchFn = async (url, options) => {
+    const target = new URL(url);
+    requests.push(target.searchParams.get("figure"));
+    assert.equal(target.origin, "https://blindboxai.com");
+    assert.equal(target.pathname, "/api/out/ebay");
+    assert.equal(options.method, "HEAD");
+    assert.equal(options.redirect, "manual");
+    assert.ok(options.signal instanceof AbortSignal);
+    const figure = target.searchParams.get("figure");
+    if (figure === "Blueberry Macaron") return new Response(null, { status: 404 });
+    const location = buildEbaySearchUrl({
+      query: "POPMART (Labubu) The Monsters: Exciting Macaron " + figure,
+      kind: "sold", campid, customId: "bb.none." + figure.toLowerCase().replaceAll(" ", "-"),
+    });
+    return new Response(null, { status: 302, headers: { Location: location, "Cache-Control": "no-store" } });
+  };
+  assert.deepEqual(await verifyMacaronAffiliateDestinations(html, fetchFn), { verified: 7, retiredRejected: 1 });
+  assert.deepEqual(requests, [...figures, "Blueberry Macaron"]);
+  await assert.rejects(verifyMacaronAffiliateDestinations(html.replace("figure=Sesame+Bean", "figure=Blueberry+Macaron"), fetchFn), /catalog/i);
+  await assert.rejects(verifyMacaronAffiliateDestinations(html.replace('href=', 'data-href='), fetchFn), /catalog/i);
+  await assert.rejects(verifyMacaronAffiliateDestinations(html + html, fetchFn), /catalog/i);
+  assert.equal(requests.length, 8, "invalid rendered catalog never starts network checks");
+  for (const mutate of [
+    url => url.replace("www.ebay.com", "www.ebay.com.example.org"),
+    url => url.replace("Sesame+Bean", "Toffee"),
+    url => url.replace("LH_Sold=1", "LH_Sold=0"),
+    url => url + "&customid=duplicate",
+    url => url.replace("bb.none.sesame-bean", "bb.none.toffee"),
+    url => url + "&unexpected=1",
+    url => url.replace("https://", "https://credential@"),
+  ]) {
+    const broken = async (url, options) => {
+      const result = await fetchFn(url, options);
+      return new Response(null, { status: 302, headers: { Location: mutate(result.headers.get("location")), "Cache-Control": "no-store" } });
+    };
+    await assert.rejects(verifyMacaronAffiliateDestinations(html, broken), /destination/i);
+  }
+  await assert.rejects(verifyMacaronAffiliateDestinations(html, async (url, options) => {
+    const result = await fetchFn(url, options);
+    return result.status === 404 ? new Response(null, { status: 302, headers: { Location: "https://example.invalid" } }) : result;
+  }), /retired/i);
+  // A real disposable HTTP redirect target must never receive a follow-up request.
+  const seen = [];
+  const server = createServer((request, response) => {
+    seen.push({ method: request.method, path: request.url });
+    response.writeHead(302, { Location: "/must-not-follow", "Cache-Control": "no-store" });
+    response.end();
+  });
+  await new Promise((resolve, reject) => server.listen(0, "127.0.0.1", resolve).once("error", reject));
+  try {
+    await assert.rejects(verifyMacaronAffiliateDestinations(html, (url, options) => {
+      assert.equal(new URL(url).origin, "https://blindboxai.com");
+      return fetch("http://127.0.0.1:" + server.address().port + "/fixture", options);
+    }), /destination/i);
+    assert.deepEqual(seen, [{ method: "HEAD", path: "/fixture" }]);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+  await assert.rejects(verifyMacaronAffiliateDestinations(html, async () => { throw new Error("PRIVATE URL OR ERROR"); }), error => {
+    assert.match(error.message, /request failed/i);
+    assert.doesNotMatch(error.message, /PRIVATE/);
+    return true;
+  });
 });

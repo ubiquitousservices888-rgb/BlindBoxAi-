@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import assert from "node:assert/strict";
+import { verifyMacaronAffiliateDestinations } from "./qa-macaron-affiliate.mjs";
 
 const origin = "https://blindboxai.com";
 const expectedRevision = String(process.env.GITHUB_SHA || "").trim();
@@ -35,10 +36,6 @@ async function verify() {
   const html = await page.text();
   assert.match(html, /BlindBoxAI/);
   assert.match(html, /As an eBay Partner, BlindBoxAI may earn a commission/);
-  console.log("QA_DEPLOYMENT_SMOKE: PASS");
-  console.log("QA_APP_BOUNDARY: blindboxai");
-  console.log("QA_PRODUCTION_REVISION: MATCH");
-  console.log("QA_JOURNEY: series page and disclosure readable; no click, queue mutation, or publish");
 }
 
 let lastError;
@@ -57,4 +54,22 @@ if (!success) {
   console.error(`QA_DEPLOYMENT_SMOKE: FAIL after ${maxAttempts} attempts`);
   console.error(lastError instanceof Error ? lastError.message : "Unknown smoke error");
   process.exitCode = 1;
+} else {
+  // Run only once after the revision matches, not on every deployment retry.
+  try {
+    const macaron = await get("/series/labubu-the-monsters-exciting-macaron");
+    const html = await macaron.text();
+    assert.match(html, /As an eBay Partner, BlindBoxAI may earn a commission/);
+    const result = await verifyMacaronAffiliateDestinations(html);
+    console.log("QA_MACARON_SOLD_REDIRECTS: " + result.verified + "/7 HEAD destinations; " + result.retiredRejected + " retired identity denied");
+    console.log("QA_MACARON_SCOPE: no merchant request, no click, inventory and revenue unverified");
+    console.log("QA_DEPLOYMENT_SMOKE: PASS");
+    console.log("QA_APP_BOUNDARY: blindboxai");
+    console.log("QA_PRODUCTION_REVISION: MATCH");
+    console.log("QA_JOURNEY: series page and disclosure readable; no click, queue mutation, or publish");
+  } catch {
+    // Do not print potentially sensitive response headers or URL parameters.
+    console.error("QA_DEPLOYMENT_SMOKE: FAIL (Macaron read-only affiliate verification)");
+    process.exitCode = 1;
+  }
 }
