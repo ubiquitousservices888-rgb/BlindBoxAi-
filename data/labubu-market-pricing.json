@@ -9,7 +9,7 @@
       "slug": "labubu-the-monsters-exciting-macaron",
       "variants": [
         {
-          "variant": "Blueberry Macaron",
+          "variant": "Sesame Bean",
           "rarity": "common",
           "price_low": null,
           "price_median": null,
@@ -20,7 +20,7 @@
           "status": "STALE_SEED_DATA"
         },
         {
-          "variant": "Strawberry Macaron",
+          "variant": "Sea Salt Coconut",
           "rarity": "common",
           "price_low": null,
           "price_median": null,
@@ -31,7 +31,7 @@
           "status": "STALE_SEED_DATA"
         },
         {
-          "variant": "Matcha Macaron",
+          "variant": "Green Grape",
           "rarity": "common",
           "price_low": null,
           "price_median": null,
@@ -42,7 +42,40 @@
           "status": "STALE_SEED_DATA"
         },
         {
-          "variant": "Secret Macaron",
+          "variant": "Lychee Berry",
+          "rarity": "common",
+          "price_low": null,
+          "price_median": null,
+          "price_high": null,
+          "sample_size": 0,
+          "checked_at": null,
+          "source": null,
+          "status": "STALE_SEED_DATA"
+        },
+        {
+          "variant": "Soymilk",
+          "rarity": "common",
+          "price_low": null,
+          "price_median": null,
+          "price_high": null,
+          "sample_size": 0,
+          "checked_at": null,
+          "source": null,
+          "status": "STALE_SEED_DATA"
+        },
+        {
+          "variant": "Toffee",
+          "rarity": "common",
+          "price_low": null,
+          "price_median": null,
+          "price_high": null,
+          "sample_size": 0,
+          "checked_at": null,
+          "source": null,
+          "status": "STALE_SEED_DATA"
+        },
+        {
+          "variant": "Chestnut Cocoa",
           "rarity": "secret",
           "price_low": null,
           "price_median": null,
