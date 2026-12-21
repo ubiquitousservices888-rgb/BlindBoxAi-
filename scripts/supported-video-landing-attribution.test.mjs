@@ -6,17 +6,22 @@ import { getSeries, ebayOutboundPath, epnCustomId } from "../lib/data.js";
 import { resolveReadonlyEbayOutboundTarget } from "../lib/ebay-outbound-readonly.mjs";
 import { reviewVideoLanding, qualifyingLanding } from "../lib/review-landing.mjs";
 import { buildTrackedSocialCta } from "../lib/social-attribution.mjs";
+import { evaluateAffiliateEligibility } from "../lib/market-eligibility.mjs";
 
 const SAMPLE_RUN_ID = "rv-0123456789abcdef"; // synthetic test ID, NEVER an actual approved queue row
 const MACARON_SLUG = "labubu-the-monsters-exciting-macaron";
 const MACARON_LANDING = `/series/${MACARON_SLUG}`;
+const MACARON_FIGURE = "Sesame Bean";
 
 test("supported POP MART route exists but has no inferred owner video binding", () => {
   const candidate = qualifyingLanding(MACARON_LANDING);
   assert.equal(candidate?.topic, "pop_mart");
   const series = getSeries(MACARON_SLUG);
   assert.equal(series?.slug, MACARON_SLUG);
-  assert.ok(series.figures.some((item) => item.name === "Blueberry Macaron"));
+  assert.ok(series.figures.some((item) => item.name === MACARON_FIGURE && item.needsReview === false));
+  // Identity review is not market evidence and cannot authorize a purchase CTA.
+  assert.equal(evaluateAffiliateEligibility(series).verifiedMarketRecordCount, 0);
+  assert.equal(evaluateAffiliateEligibility(series).eligible, false);
   // A local uploaded video has no approved Supabase run ID or canonical media binding.
   assert.equal(Object.hasOwn(landingDocument.landings, SAMPLE_RUN_ID), false);
   assert.equal(reviewVideoLanding({
@@ -42,41 +47,37 @@ test("sample supported series retains campaign and source in first-party outboun
       assert.equal(landing.searchParams.get("campaign"), campaign);
       assert.equal(landing.searchParams.get("source"), platform);
 
-      const outbound = new URL(ebayOutboundPath(MACARON_SLUG, "Blueberry Macaron", "active", {
+      const outbound = new URL(ebayOutboundPath(MACARON_SLUG, MACARON_FIGURE, "active", {
         campaignId: landing.searchParams.get("campaign"),
         source: landing.searchParams.get("source"),
       }), "https://www.blindboxai.com");
 
       assert.equal(outbound.pathname, "/api/out/ebay");
       assert.equal(outbound.searchParams.get("series"), MACARON_SLUG);
-      assert.equal(outbound.searchParams.get("figure"), "Blueberry Macaron");
+      assert.equal(outbound.searchParams.get("figure"), MACARON_FIGURE);
       assert.equal(outbound.searchParams.get("kind"), "active");
       assert.equal(outbound.searchParams.get("placement"), "series_table");
       assert.equal(outbound.searchParams.get("campaign"), campaign);
       assert.equal(outbound.searchParams.get("source"), platform);
 
-      const resolved = resolveReadonlyEbayOutboundTarget({
-        requestUrl: outbound.toString(),
-        referer: landing.toString(),
-      });
-      // Social campaign parameters survive to the first-party link, but this
-      // catalog figure is unreviewed and must not redirect a buyer.
-      assert.equal(resolved.status, 409, resolved.reason || "expected review gate");
-      assert.equal(resolved.reason, "figure-needs-review");
-      assert.equal(resolved.target, null);
-
-      // Only a synthetic reviewed fixture can exercise the positive redirect.
-      // Never change production catalog review flags to make this test pass.
-      const reviewedSeries = { slug: MACARON_SLUG, name: "Fixture Collection", brand: "Fixture",
-        figures: [{ name: "Blueberry Macaron", needsReview: false }] };
+      // A reviewed identity can produce an offline structural search URL.
+      // The series page still requires separate market evidence for purchase CTAs.
       const approved = resolveReadonlyEbayOutboundTarget({
         requestUrl: outbound.toString(), referer: landing.toString(),
-        getSeriesFn: slug => slug === MACARON_SLUG ? reviewedSeries : null,
       });
+      const unreviewedSeries = { slug: MACARON_SLUG, name: "Fixture Collection", brand: "Fixture",
+        figures: [{ name: MACARON_FIGURE, needsReview: true }] };
+      const denied = resolveReadonlyEbayOutboundTarget({
+        requestUrl: outbound.toString(), referer: landing.toString(),
+        getSeriesFn: slug => slug === MACARON_SLUG ? unreviewedSeries : null,
+      });
+      assert.equal(denied.status, 409);
+      assert.equal(denied.reason, "figure-needs-review");
+      assert.equal(denied.target, null);
       assert.equal(approved.status, 302);
       const target = new URL(approved.target);
       const expectedCustomId = epnCustomId({
-        seriesSlug: MACARON_SLUG, figure: "Blueberry Macaron",
+        seriesSlug: MACARON_SLUG, figure: MACARON_FIGURE,
         kind: "active", placement: "series_table", campaignId: campaign, source: platform,
       });
       assert.equal(target.searchParams.get("campid"), "5339000000");
@@ -84,6 +85,26 @@ test("sample supported series retains campaign and source in first-party outboun
       assert.equal(approved.customId, expectedCustomId);
       assert.equal(approved.campaignId, campaign);
       assert.equal(approved.outboundSource, platform);
+      assert.equal(approved.figure.name, MACARON_FIGURE);
+      assert.equal(target.searchParams.get("LH_Sold"), null);
+      assert.equal(target.searchParams.get("LH_Complete"), null);
+
+      const sold = new URL(outbound);
+      sold.searchParams.set("kind", "sold");
+      const soldResult = resolveReadonlyEbayOutboundTarget({
+        requestUrl: sold.toString(), referer: landing.toString(),
+      });
+      assert.equal(soldResult.status, 302);
+      const soldTarget = new URL(soldResult.target);
+      assert.equal(soldTarget.searchParams.get("LH_Sold"), "1");
+      assert.equal(soldTarget.searchParams.get("LH_Complete"), "1");
+      assert.equal(soldTarget.searchParams.get("customid"), epnCustomId({
+        seriesSlug: MACARON_SLUG, figure: MACARON_FIGURE,
+        kind: "sold", placement: "series_table", campaignId: campaign, source: platform,
+      }));
+      assert.notEqual(soldResult.customId, approved.customId);
+      assert.equal(soldResult.campaignId, campaign);
+      assert.equal(soldResult.outboundSource, platform);
     }
   } finally {
     if (previousCampaign === undefined) delete process.env.NEXT_PUBLIC_EPN_CAMPID;
