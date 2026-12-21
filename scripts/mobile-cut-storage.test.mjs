@@ -40,6 +40,7 @@ test("provider HEAD 400 plus exact missing-object GET permits one non-overwritin
     assert.equal(options.redirect,"error");
     assert.equal(options.cache,"no-store");
     assert.equal(options.referrerPolicy,"no-referrer");
+    assert.ok(options.signal instanceof AbortSignal);
     return fetch(local, options);
   };
   const put = async () => {
@@ -68,7 +69,6 @@ test("ambiguous or untrusted storage responses never authorize PUT", async () =>
     [url+"#fragment",()=>json(missing),1],
     [url+"\n",()=>json(missing),1],
     [url,()=>new Response(null,{status:206}),2],
-    [url,()=>{throw Error("timeout");},2],
     [url.replace("https://","https://user@"),()=>json(missing),1],
     [url.replace("lazzdoadoqzrzlarerfx.supabase.co","fixture.invalid"),()=>json(missing),1],
     [url.replace("sha256-"+hash,"clip"),()=>json(missing),1],
@@ -93,4 +93,41 @@ test("legacy 400 missing-object envelope is supported, but lost PUT is not repea
   }),/PUT response lost/);
   assert.equal(puts,1);
   assert.equal(calls,4);
+});
+
+
+test("legacy missing-object GET aborts at its configured deadline without permitting PUT", async t => {
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  const deadlines = [];
+  t.mock.method(AbortSignal, "timeout", ms => {
+    deadlines.push(ms);
+    return timeout(10);
+  });
+  let calls = 0, puts = 0, aborted = false;
+  let observedSignal;
+  const fetchImpl = async (target, options) => {
+    assert.equal(target, url);
+    if (++calls === 1) return new Response(null, {status:400});
+    assert.equal(options.method, "GET");
+    assert.ok(options.signal instanceof AbortSignal);
+    observedSignal = options.signal;
+    return new Promise((resolve, reject) => {
+      const fallback = setTimeout(() => reject(Error("probe did not abort")), 1000);
+      const onAbort = () => {
+        clearTimeout(fallback);
+        aborted = true;
+        reject(observedSignal.reason);
+      };
+      if (observedSignal.aborted) onAbort();
+      else observedSignal.addEventListener("abort", onAbort, {once:true});
+    });
+  };
+  await assert.rejects(ensureEditedUpload({
+    url,fetchImpl,put:async()=>{puts++;}
+  }),/Storage state unavailable/);
+  assert.deepEqual(deadlines,[15000,15000]);
+  assert.equal(calls,2);
+  assert.equal(puts,0);
+  assert.equal(aborted,true);
+  assert.equal(observedSignal.reason.name,"TimeoutError");
 });
