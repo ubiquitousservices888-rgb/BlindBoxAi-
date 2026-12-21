@@ -93,7 +93,30 @@ test("Macaron smoke uses only bounded first-party HEAD requests and rejects obso
   await assert.rejects(verifyMacaronAffiliateDestinations(html.replace("figure=Sesame+Bean", "figure=Blueberry+Macaron"), fetchFn), /catalog/i);
   await assert.rejects(verifyMacaronAffiliateDestinations(html.replace('href=', 'data-href='), fetchFn), /catalog/i);
   await assert.rejects(verifyMacaronAffiliateDestinations(html + html, fetchFn), /catalog/i);
+  const appendAnchor = (value, attribute = "href") => html + '<a ' + attribute + '="' + value.replaceAll("&", "&amp;") + '">Unexpected</a>';
+  for (const unexpected of [
+    href("Toffee").replace("kind=sold", "kind=invalid"),
+    href("Toffee").replace("labubu-the-monsters-exciting-macaron", "wrong-series"),
+    "/api/out/ebay",
+    "https://example.invalid" + href("Toffee"),
+    "https://[invalid" + href("Toffee"),
+    href("Blueberry Macaron").replace("kind=sold", "kind=active"),
+    href("Toffee").replace("kind=sold", "kind=active").replace("placement=series_table", "placement=unknown"),
+  ]) {
+    await assert.rejects(verifyMacaronAffiliateDestinations(appendAnchor(unexpected), fetchFn), /catalog/i);
+  }
+  await assert.rejects(verifyMacaronAffiliateDestinations(appendAnchor(href("Toffee"), "data-href"), fetchFn), /catalog/i);
+  await assert.rejects(verifyMacaronAffiliateDestinations(html + "<a href='/api/out/ebay?kind=wrong'>Bad</a>", fetchFn), /catalog/i);
+  await assert.rejects(verifyMacaronAffiliateDestinations(html + "<a href=/api/out/ebay>Bad</a>", fetchFn), /catalog/i);
+  await assert.rejects(verifyMacaronAffiliateDestinations(html + '<a href="/api/out/ebay&#63;kind=wrong">Bad</a>', fetchFn), /catalog/i);
   assert.equal(requests.length, 8, "invalid rendered catalog never starts network checks");
+  const active = href("Toffee").replace("kind=sold", "kind=active");
+  assert.deepEqual(await verifyMacaronAffiliateDestinations(appendAnchor(active), fetchFn), { verified: 7, retiredRejected: 1 });
+  assert.deepEqual(requests.slice(8), [...figures, "Blueberry Macaron"], "valid active anchor is not requested");
+  const countBeforeDuplicate = requests.length;
+  await assert.rejects(verifyMacaronAffiliateDestinations(appendAnchor(active) + '<a href="' + active.replaceAll("&", "&amp;") + '">Duplicate</a>', fetchFn), /catalog/i);
+  assert.equal(requests.length, countBeforeDuplicate);
+
   for (const mutate of [
     url => url.replace("www.ebay.com", "www.ebay.com.example.org"),
     url => url.replace("Sesame+Bean", "Toffee"),
