@@ -15,68 +15,60 @@
   ],
   "figures": [
     {
-      "name": "Blueberry Macaron",
+      "name": "Sesame Bean",
       "rarity": "common",
       "resaleLow": null,
       "resaleHigh": null,
-      "needsReview": true,
-      "evidence": "Seed data \u2014 market comps pending"
+      "needsReview": false,
+      "evidence": "Identity verified against POP MART official catalog; market comps pending"
     },
     {
-      "name": "Strawberry Macaron",
+      "name": "Sea Salt Coconut",
       "rarity": "common",
       "resaleLow": null,
       "resaleHigh": null,
-      "needsReview": true,
-      "evidence": "Seed data \u2014 market comps pending"
+      "needsReview": false,
+      "evidence": "Identity verified against POP MART official catalog; market comps pending"
     },
     {
-      "name": "Matcha Macaron",
+      "name": "Green Grape",
       "rarity": "common",
       "resaleLow": null,
       "resaleHigh": null,
-      "needsReview": true,
-      "evidence": "Seed data \u2014 market comps pending"
+      "needsReview": false,
+      "evidence": "Identity verified against POP MART official catalog; market comps pending"
     },
     {
-      "name": "Lemon Macaron",
+      "name": "Lychee Berry",
       "rarity": "common",
       "resaleLow": null,
       "resaleHigh": null,
-      "needsReview": true,
-      "evidence": "Seed data \u2014 market comps pending"
+      "needsReview": false,
+      "evidence": "Identity verified against POP MART official catalog; market comps pending"
     },
     {
-      "name": "Raspberry Macaron",
+      "name": "Soymilk",
       "rarity": "common",
       "resaleLow": null,
       "resaleHigh": null,
-      "needsReview": true,
-      "evidence": "Seed data \u2014 market comps pending"
+      "needsReview": false,
+      "evidence": "Identity verified against POP MART official catalog; market comps pending"
     },
     {
-      "name": "Caramel Macaron",
+      "name": "Toffee",
       "rarity": "common",
       "resaleLow": null,
       "resaleHigh": null,
-      "needsReview": true,
-      "evidence": "Seed data \u2014 market comps pending"
+      "needsReview": false,
+      "evidence": "Identity verified against POP MART official catalog; market comps pending"
     },
     {
-      "name": "Lavender Macaron",
-      "rarity": "rare",
-      "resaleLow": null,
-      "resaleHigh": null,
-      "needsReview": true,
-      "evidence": "Seed data \u2014 market comps pending"
-    },
-    {
-      "name": "Secret Macaron",
+      "name": "Chestnut Cocoa",
       "rarity": "secret",
       "resaleLow": null,
       "resaleHigh": null,
-      "needsReview": true,
-      "evidence": "Seed data \u2014 market comps pending"
+      "needsReview": false,
+      "evidence": "Identity verified against POP MART official catalog; market comps pending"
     }
   ],
   "marketPricing": {
@@ -101,6 +93,12 @@
       "checked_at": null,
       "status": "unverified",
       "_note": "Pull odds have not been confirmed from an official POPMART primary source. Do not publish odds claims until verified."
+    },
+    "figureIdentities": {
+      "source": "https://www.popmart.com/us/products/1789",
+      "checked_at": "2026-12-21",
+      "status": "verified",
+      "_note": "Official style identities only; no current retail price, pull odds, sales evidence, seller authenticity or availability verified."
     }
   }
 }

@@ -199,21 +199,23 @@ Pricing data is marked `STALE_SEED_DATA` by default. No prices are published unl
 To add real pricing:
 
 1. Open `data/labubu-market-pricing.json`.
-2. Update the variant with real sold-listing data:
+2. Identify the manufacturer-confirmed variant and replace its unverified fields only with real sold-listing data. For example, this is an identity-only record, not verified pricing:
 
 ```json
 {
-  "variant": "Blueberry Macaron",
+  "variant": "Sesame Bean",
   "rarity": "common",
-  "price_low": 18,
-  "price_median": 22,
-  "price_high": 28,
-  "sample_size": 5,
-  "checked_at": "2026-08-08",
-  "source": "eBay sold listings (US)",
-  "status": "verified"
+  "price_low": null,
+  "price_median": null,
+  "price_high": null,
+  "sample_size": 0,
+  "checked_at": null,
+  "source": null,
+  "status": "STALE_SEED_DATA"
 }
 ```
+
+Set `status` to `"verified"` only after obtaining and documenting the required completed-sale observations.
 
 3. Run: `node scripts/labubu-validate.mjs`
 
