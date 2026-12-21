@@ -71,6 +71,8 @@ test("exact verified public player evidence remains a candidate, not a DB mutati
   ]);
   assert.equal(report.reviewable, 5);
   assert.equal(report.unresolved, 0);
+  assert.equal(report.inventoryScope, "HISTORICAL_SNAPSHOT");
+  assert.equal(report.currentQueueState, "NOT_INSPECTED");
   assert.equal(report.results[0].status, "REVIEWABLE_PUBLIC_PROOF");
   assert.equal(report.writeActions, 0);
   assert.equal(report.publishActions, 0);
@@ -122,6 +124,8 @@ test("recovery diagnostic delegates only to existing read-only Buffer receipt in
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].inventory, rows);
   assert.equal(report.reviewable, 5);
+  assert.equal(report.inventoryScope, "HISTORICAL_SNAPSHOT");
+  assert.equal(report.currentQueueState, "NOT_INSPECTED");
   assert.equal(report.writeActions, 0);
   assert.equal(report.publishActions, 0);
 });
@@ -136,5 +140,7 @@ test("workflow runs both diagnostics on ordinary failure, but not after cancella
   assert.match(workflow, /if: \$\{\{ !cancelled\(\) \}\}/);
   assert.doesNotMatch(workflow, /if: \$\{\{ always\(\) \}\}/);
   assert.match(runner, /reconcilePublicVideoUrls/);
+  assert.match(runner, /current queue state=/);
+  assert.match(runner, /preserve current rejections; no recovery authorization/);
   assert.doesNotMatch(runner, /bufferGraphQL|mutation\s|shareNow|customScheduled|record_channel|record_submission|UPDATE\s|DELETE\s|INSERT\s/i);
 });
