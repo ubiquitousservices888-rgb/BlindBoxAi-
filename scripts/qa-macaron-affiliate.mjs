@@ -84,7 +84,10 @@ async function head(figure, fetchFn) {
 
 function verifiedTarget(response, figure) {
   try {
-    if (response.status !== 302 || !/\bno-store\b/i.test(response.headers.get("cache-control") || "")) return null;
+    const cacheControl = response.headers.get("cache-control") || "";
+    // Reject ambiguous quoted directives, including a no-store-like token in a quoted value.
+    if (response.status !== 302 || /"/.test(cacheControl) ||
+        !cacheControl.split(",").some(directive => directive.trim().toLowerCase() === "no-store")) return null;
     const url = new URL(response.headers.get("location") || "");
     if (url.origin !== "https://www.ebay.com" || url.pathname !== "/sch/i.html" ||
         url.username || url.password || url.hash ||

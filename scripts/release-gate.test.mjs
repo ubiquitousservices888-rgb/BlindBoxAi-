@@ -117,6 +117,18 @@ test("Macaron smoke uses only bounded first-party HEAD requests and rejects obso
   await assert.rejects(verifyMacaronAffiliateDestinations(appendAnchor(active) + '<a href="' + active.replaceAll("&", "&amp;") + '">Duplicate</a>', fetchFn), /catalog/i);
   assert.equal(requests.length, countBeforeDuplicate);
 
+  const cacheHeader = value => async (url, options) => {
+    const result = await fetchFn(url, options);
+    return result.status === 302
+      ? new Response(null, { status: 302, headers: { Location: result.headers.get("location"), "Cache-Control": value } })
+      : result;
+  };
+  for (const value of ["not-no-store", "no-store=1", "max-age=86400, extension=\"a,no-store,b\"", "public, max-age=3600"]) {
+    await assert.rejects(verifyMacaronAffiliateDestinations(html, cacheHeader(value)), /destination/i);
+  }
+  assert.deepEqual(await verifyMacaronAffiliateDestinations(html, cacheHeader("private, NO-STORE, max-age=0")),
+    { verified: 7, retiredRejected: 1 });
+
   for (const mutate of [
     url => url.replace("www.ebay.com", "www.ebay.com.example.org"),
     url => url.replace("Sesame+Bean", "Toffee"),
