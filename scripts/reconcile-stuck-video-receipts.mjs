@@ -30,7 +30,10 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     })));
     console.log("STUCK_MEDIA_COUNTS: " + JSON.stringify(counts));
     console.log("STUCK_REVIEW_SUMMARY: " + report.reviewable + "/" + report.reviewed +
-      " public proofs ready for separate owner review; " + report.unresolved + " remain unverified; zero writes; zero posts");
+      " historical public proofs ready for separate owner review; " + report.unresolved +
+      " historical proofs remain unverified; inventory=" + report.inventoryScope +
+      "; current queue state=" + report.currentQueueState +
+      "; preserve current rejections; no recovery authorization; zero writes; zero posts");
     if (report.unresolved) process.exitCode = 2;
   } catch {
     console.error("STUCK_REVIEW_RECEIPTS: FAIL_CLOSED — invalid snapshot, credentials unavailable, or provider read failed; no posts or database writes");
