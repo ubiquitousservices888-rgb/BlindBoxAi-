@@ -11,11 +11,17 @@ const PRODUCTS = Object.freeze([
     id: "bjfpgf",
     title: "The Fake-Check Field Guide — Pop Mart and Pokémon",
     url: "https://ubiquity6.gumroad.com/l/bjfpgf",
+    price: "$7",
+    format: "13-page PDF with printable checklist",
+    cta: "Get the $7 Fake-Check Field Guide",
   }),
   Object.freeze({
     id: "fxloos",
     title: "Sports Card Collecting Series — Beginner, Novice and Pro (3 volumes)",
     url: "https://ubiquity6.gumroad.com/l/fxloos",
+    price: "$29",
+    format: "3 volumes · EPUB + PDF · 35 chapters",
+    cta: "Get the $29 Sports Card Series",
   }),
 ]);
 
@@ -72,7 +78,8 @@ function RouteScopedPreviews({ pathname }) {
     >
       <h3 style={{ fontSize: "1.1rem", marginBottom: 8 }}>Collector guides and card bundles</h3>
       <p style={{ marginBottom: 12 }}>
-        Preview both digital products here, then complete any purchase securely on Gumroad.
+        Take the full checklists further: get the printable Fake-Check guide or the
+        three-volume Sports Card Series, then complete any purchase securely on Gumroad.
         These educational resources do not authenticate or appraise collectibles.
       </p>
       <button
@@ -100,19 +107,22 @@ function RouteScopedPreviews({ pathname }) {
             style={{ padding: 12, border: "1px solid var(--line)", borderRadius: 10, background: "#fff" }}
           >
             <h4 style={{ fontSize: "0.95rem", marginBottom: 8 }}>{product.title}</h4>
+            <p style={{ fontSize: 13, margin: "0 0 10px", color: "var(--muted)" }}>
+              {product.price} · {product.format}
+            </p>
             {enabled ? (
               <div
                 className="gumroad-product-embed"
                 data-gumroad-product-id={product.id}
                 data-testid={`gumroad-inline-${product.id}`}
               >
-                <a href={product.url} target="_blank" rel="noopener noreferrer">
-                  Open this product directly on Gumroad
+                <a href={product.url} target="_blank" rel="noopener noreferrer" data-bb-gumroad-product="true" style={{ display: "inline-block", border: "1px solid var(--verify)", borderRadius: 8, background: "var(--verify)", color: "#fff", padding: "10px 14px", fontWeight: 600, textDecoration: "none" }}>
+                  {product.cta} on Gumroad
                 </a>
               </div>
             ) : (
-              <a href={product.url} target="_blank" rel="noopener noreferrer">
-                See product on Gumroad
+              <a href={product.url} target="_blank" rel="noopener noreferrer" data-bb-gumroad-product="true" style={{ display: "inline-block", border: "1px solid var(--verify)", borderRadius: 8, background: "var(--verify)", color: "#fff", padding: "10px 14px", fontWeight: 600, textDecoration: "none" }}>
+                {product.cta} on Gumroad
               </a>
             )}
           </section>
