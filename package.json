@@ -18,7 +18,7 @@
     "tcgplayer:test": "node --test scripts/impact-tcgplayer-offer.test.mjs scripts/tcgplayer-click-attribution.test.mjs",
     "labubu:generate": "node scripts/labubu-post-generator.mjs",
     "labubu:validate": "node scripts/labubu-validate.mjs",
-    "labubu:test": "node --test scripts/labubu-test.mjs scripts/fake-check-gumroad-store.test.mjs",
+    "labubu:test": "node --test scripts/labubu-test.mjs scripts/fake-check-gumroad-store.test.mjs scripts/gumroad-click-attribution.test.mjs scripts/fake-check-landing-route.test.mjs",
     "video:daily": "node scripts/video-pipeline.mjs daily",
     "video:gemini-stage": "node scripts/gemini-video-stage.mjs",
     "video:approve": "node scripts/video-pipeline.mjs approve",
