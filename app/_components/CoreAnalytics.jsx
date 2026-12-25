@@ -2,6 +2,7 @@
 
 import { track } from "@vercel/analytics";
 import { tcgplayerClickPayload } from "../../lib/tcgplayer-click-attribution.mjs";
+import { gumroadClickPayload } from "../../lib/gumroad-click-attribution.mjs";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
@@ -271,6 +272,20 @@ export default function CoreAnalytics() {
           trusted: event.isTrusted, consent: allowed && isAnalyticsConsentGranted(),
         });
         if (payload) captureFirstParty("commerce_intent_click", payload);
+        return;
+      }
+      if (anchor.hasAttribute("data-bb-gumroad-product")) {
+        const payload = gumroadClickPayload({
+          href, marker: anchor.getAttribute("data-bb-gumroad-product"),
+          pathname: window.location.pathname, search: window.location.search,
+          trusted: event.isTrusted, consent: allowed && isAnalyticsConsentGranted(),
+          vertical: currentAttribution(window.location.pathname).vertical,
+        });
+        if (payload) {
+          track("commerce_intent_click", payload);
+          capturePostHogEvent("commerce_intent_click", payload);
+          captureFirstParty("commerce_intent_click", payload);
+        }
         return;
       }
       if (!href.startsWith("/")) return;

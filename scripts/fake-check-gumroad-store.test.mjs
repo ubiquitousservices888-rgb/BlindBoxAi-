@@ -17,24 +17,33 @@ test("Fake Check inspection still shows artwork, checklist and the two-product w
   assert.doesNotMatch(fakeCheck, /fake-check-gumroad-store|Visit the Ubiquitous Services Gumroad store/);
 });
 
-test("each verified Gumroad URL stays paired with its exact product ID and title", () => {
-  const actual = [...purchaseEmbed.matchAll(/Object\.freeze\(\{\s*id: "([^"]+)",\s*title: "([^"]+)",\s*url: "([^"]+)",\s*\}\)/g)]
-    .map(([, id, title, url]) => ({ id, title, url }));
+test("each verified Gumroad URL stays paired with its exact product ID, title, price and CTA", () => {
+  const actual = [...purchaseEmbed.matchAll(/Object\.freeze\(\{\s*id: "([^"]+)",\s*title: "([^"]+)",\s*url: "([^"]+)",\s*price: "([^"]+)",\s*format: "([^"]+)",\s*cta: "([^"]+)",\s*\}\)/g)]
+    .map(([, id, title, url, price, format, cta]) => ({ id, title, url, price, format, cta }));
   assert.deepEqual(actual, [
     {
       id: "bjfpgf",
       title: "The Fake-Check Field Guide — Pop Mart and Pokémon",
       url: "https://ubiquity6.gumroad.com/l/bjfpgf",
+      price: "$7",
+      format: "13-page PDF with printable checklist",
+      cta: "Get the $7 Fake-Check Field Guide",
     },
     {
       id: "fxloos",
       title: "Sports Card Collecting Series — Beginner, Novice and Pro (3 volumes)",
       url: "https://ubiquity6.gumroad.com/l/fxloos",
+      price: "$29",
+      format: "3 volumes · EPUB + PDF · 35 chapters",
+      cta: "Get the $29 Sports Card Series",
     },
   ]);
   assert.match(purchaseEmbed, /className="gumroad-product-embed"/);
   assert.match(purchaseEmbed, /data-gumroad-product-id=\{product\.id\}/);
   assert.match(purchaseEmbed, /href=\{product\.url\}/);
+  assert.equal((purchaseEmbed.match(/data-bb-gumroad-product="true"/g) || []).length, 2);
+  assert.match(purchaseEmbed, /\{product\.price\} · \{product\.format\}/);
+  assert.match(purchaseEmbed, /\{product\.cta\} on Gumroad/);
 });
 
 test("the Gumroad script loads only after a visitor-clicked full reload", () => {

@@ -73,6 +73,7 @@ export async function POST(request) {
     path: cleanDimension(body?.path, 140),
     source: cleanDimension(body?.source),
     destination: cleanDimension(body?.destination, 60),
+    product_id: cleanDimension(body?.product_id, 32),
     campaign,
     contentId: cleanDimension(body?.contentId) || campaign,
     vertical: cleanDimension(body?.vertical, 20),
