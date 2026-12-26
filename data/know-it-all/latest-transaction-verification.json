@@ -2,7 +2,7 @@
   "schema": "blindboxai/know-it-all/transaction-verification/v1",
   "agent": "Mr. Know It All",
   "mode": "public-sales-with-readonly-provider-credential",
-  "researchedAt": "2026-09-20T08:48:09.140Z",
+  "researchedAt": "2026-12-26T10:33:45.410Z",
   "security": {
     "credentialsProvided": true,
     "secretsRead": true,
@@ -36,7 +36,7 @@
       "role": "read-only sports-card completed-sale provider; confirmed USD prices only"
     }
   ],
-  "targetsChecked": 16,
+  "targetsChecked": 23,
   "confirmedTargets": 0,
   "findings": [
     {
@@ -122,6 +122,111 @@
       "recordedLowUSD": 152,
       "recordedHighUSD": 165,
       "recordedEvidence": "2 firm US sales Jul 4 and Jul 7 2026: $152.00 and $165.00",
+      "verification": "needs-more-independent-sales",
+      "minimumEvidenceRequired": 2,
+      "confirmedSaleCount": 0,
+      "observedLowUSD": null,
+      "observedHighUSD": null,
+      "sales": []
+    },
+    {
+      "slug": "labubu-the-monsters-exciting-macaron",
+      "series": "The Monsters: Exciting Macaron",
+      "brand": "POPMART (Labubu)",
+      "figure": "Sesame Bean",
+      "recordedLowUSD": null,
+      "recordedHighUSD": null,
+      "recordedEvidence": "Identity verified against POP MART official catalog; market comps pending",
+      "verification": "needs-more-independent-sales",
+      "minimumEvidenceRequired": 2,
+      "confirmedSaleCount": 0,
+      "observedLowUSD": null,
+      "observedHighUSD": null,
+      "sales": []
+    },
+    {
+      "slug": "labubu-the-monsters-exciting-macaron",
+      "series": "The Monsters: Exciting Macaron",
+      "brand": "POPMART (Labubu)",
+      "figure": "Sea Salt Coconut",
+      "recordedLowUSD": null,
+      "recordedHighUSD": null,
+      "recordedEvidence": "Identity verified against POP MART official catalog; market comps pending",
+      "verification": "needs-more-independent-sales",
+      "minimumEvidenceRequired": 2,
+      "confirmedSaleCount": 0,
+      "observedLowUSD": null,
+      "observedHighUSD": null,
+      "sales": []
+    },
+    {
+      "slug": "labubu-the-monsters-exciting-macaron",
+      "series": "The Monsters: Exciting Macaron",
+      "brand": "POPMART (Labubu)",
+      "figure": "Green Grape",
+      "recordedLowUSD": null,
+      "recordedHighUSD": null,
+      "recordedEvidence": "Identity verified against POP MART official catalog; market comps pending",
+      "verification": "needs-more-independent-sales",
+      "minimumEvidenceRequired": 2,
+      "confirmedSaleCount": 0,
+      "observedLowUSD": null,
+      "observedHighUSD": null,
+      "sales": []
+    },
+    {
+      "slug": "labubu-the-monsters-exciting-macaron",
+      "series": "The Monsters: Exciting Macaron",
+      "brand": "POPMART (Labubu)",
+      "figure": "Lychee Berry",
+      "recordedLowUSD": null,
+      "recordedHighUSD": null,
+      "recordedEvidence": "Identity verified against POP MART official catalog; market comps pending",
+      "verification": "needs-more-independent-sales",
+      "minimumEvidenceRequired": 2,
+      "confirmedSaleCount": 0,
+      "observedLowUSD": null,
+      "observedHighUSD": null,
+      "sales": []
+    },
+    {
+      "slug": "labubu-the-monsters-exciting-macaron",
+      "series": "The Monsters: Exciting Macaron",
+      "brand": "POPMART (Labubu)",
+      "figure": "Soymilk",
+      "recordedLowUSD": null,
+      "recordedHighUSD": null,
+      "recordedEvidence": "Identity verified against POP MART official catalog; market comps pending",
+      "verification": "needs-more-independent-sales",
+      "minimumEvidenceRequired": 2,
+      "confirmedSaleCount": 0,
+      "observedLowUSD": null,
+      "observedHighUSD": null,
+      "sales": []
+    },
+    {
+      "slug": "labubu-the-monsters-exciting-macaron",
+      "series": "The Monsters: Exciting Macaron",
+      "brand": "POPMART (Labubu)",
+      "figure": "Toffee",
+      "recordedLowUSD": null,
+      "recordedHighUSD": null,
+      "recordedEvidence": "Identity verified against POP MART official catalog; market comps pending",
+      "verification": "needs-more-independent-sales",
+      "minimumEvidenceRequired": 2,
+      "confirmedSaleCount": 0,
+      "observedLowUSD": null,
+      "observedHighUSD": null,
+      "sales": []
+    },
+    {
+      "slug": "labubu-the-monsters-exciting-macaron",
+      "series": "The Monsters: Exciting Macaron",
+      "brand": "POPMART (Labubu)",
+      "figure": "Chestnut Cocoa",
+      "recordedLowUSD": null,
+      "recordedHighUSD": null,
+      "recordedEvidence": "Identity verified against POP MART official catalog; market comps pending",
       "verification": "needs-more-independent-sales",
       "minimumEvidenceRequired": 2,
       "confirmedSaleCount": 0,
@@ -553,7 +658,7 @@
         "parallel requires exact verification before pricing"
       ],
       "providerStatus": "ok",
-      "providerReturnedCount": 0,
+      "providerReturnedCount": 2,
       "providerAcceptedCount": 0,
       "verification": {
         "status": "RESEARCH_ONLY",
@@ -887,6 +992,104 @@
     },
     {
       "source": "Mercari US",
+      "target": "POPMART (Labubu) The Monsters: Exciting Macaron Sesame Bean",
+      "searchUrl": "https://www.bing.com/search?q=site%3Amercari.com%2Fus%2Fitem%2F%20%22POPMART%20(Labubu)%20The%20Monsters%3A%20Exciting%20Macaron%20Sesame%20Bean%22%20SOLD&count=10",
+      "status": "ok",
+      "candidateCount": 0
+    },
+    {
+      "source": "Whatnot",
+      "target": "POPMART (Labubu) The Monsters: Exciting Macaron Sesame Bean",
+      "searchUrl": "https://www.bing.com/search?q=site%3Awhatnot.com%2Flisting%2F%20%22POPMART%20(Labubu)%20The%20Monsters%3A%20Exciting%20Macaron%20Sesame%20Bean%22%20sold&count=10",
+      "status": "ok",
+      "candidateCount": 0
+    },
+    {
+      "source": "Mercari US",
+      "target": "POPMART (Labubu) The Monsters: Exciting Macaron Sea Salt Coconut",
+      "searchUrl": "https://www.bing.com/search?q=site%3Amercari.com%2Fus%2Fitem%2F%20%22POPMART%20(Labubu)%20The%20Monsters%3A%20Exciting%20Macaron%20Sea%20Salt%20Coconut%22%20SOLD&count=10",
+      "status": "ok",
+      "candidateCount": 0
+    },
+    {
+      "source": "Whatnot",
+      "target": "POPMART (Labubu) The Monsters: Exciting Macaron Sea Salt Coconut",
+      "searchUrl": "https://www.bing.com/search?q=site%3Awhatnot.com%2Flisting%2F%20%22POPMART%20(Labubu)%20The%20Monsters%3A%20Exciting%20Macaron%20Sea%20Salt%20Coconut%22%20sold&count=10",
+      "status": "ok",
+      "candidateCount": 0
+    },
+    {
+      "source": "Mercari US",
+      "target": "POPMART (Labubu) The Monsters: Exciting Macaron Green Grape",
+      "searchUrl": "https://www.bing.com/search?q=site%3Amercari.com%2Fus%2Fitem%2F%20%22POPMART%20(Labubu)%20The%20Monsters%3A%20Exciting%20Macaron%20Green%20Grape%22%20SOLD&count=10",
+      "status": "ok",
+      "candidateCount": 0
+    },
+    {
+      "source": "Whatnot",
+      "target": "POPMART (Labubu) The Monsters: Exciting Macaron Green Grape",
+      "searchUrl": "https://www.bing.com/search?q=site%3Awhatnot.com%2Flisting%2F%20%22POPMART%20(Labubu)%20The%20Monsters%3A%20Exciting%20Macaron%20Green%20Grape%22%20sold&count=10",
+      "status": "ok",
+      "candidateCount": 0
+    },
+    {
+      "source": "Mercari US",
+      "target": "POPMART (Labubu) The Monsters: Exciting Macaron Lychee Berry",
+      "searchUrl": "https://www.bing.com/search?q=site%3Amercari.com%2Fus%2Fitem%2F%20%22POPMART%20(Labubu)%20The%20Monsters%3A%20Exciting%20Macaron%20Lychee%20Berry%22%20SOLD&count=10",
+      "status": "ok",
+      "candidateCount": 0
+    },
+    {
+      "source": "Whatnot",
+      "target": "POPMART (Labubu) The Monsters: Exciting Macaron Lychee Berry",
+      "searchUrl": "https://www.bing.com/search?q=site%3Awhatnot.com%2Flisting%2F%20%22POPMART%20(Labubu)%20The%20Monsters%3A%20Exciting%20Macaron%20Lychee%20Berry%22%20sold&count=10",
+      "status": "ok",
+      "candidateCount": 0
+    },
+    {
+      "source": "Mercari US",
+      "target": "POPMART (Labubu) The Monsters: Exciting Macaron Soymilk",
+      "searchUrl": "https://www.bing.com/search?q=site%3Amercari.com%2Fus%2Fitem%2F%20%22POPMART%20(Labubu)%20The%20Monsters%3A%20Exciting%20Macaron%20Soymilk%22%20SOLD&count=10",
+      "status": "ok",
+      "candidateCount": 0
+    },
+    {
+      "source": "Whatnot",
+      "target": "POPMART (Labubu) The Monsters: Exciting Macaron Soymilk",
+      "searchUrl": "https://www.bing.com/search?q=site%3Awhatnot.com%2Flisting%2F%20%22POPMART%20(Labubu)%20The%20Monsters%3A%20Exciting%20Macaron%20Soymilk%22%20sold&count=10",
+      "status": "ok",
+      "candidateCount": 0
+    },
+    {
+      "source": "Mercari US",
+      "target": "POPMART (Labubu) The Monsters: Exciting Macaron Toffee",
+      "searchUrl": "https://www.bing.com/search?q=site%3Amercari.com%2Fus%2Fitem%2F%20%22POPMART%20(Labubu)%20The%20Monsters%3A%20Exciting%20Macaron%20Toffee%22%20SOLD&count=10",
+      "status": "ok",
+      "candidateCount": 0
+    },
+    {
+      "source": "Whatnot",
+      "target": "POPMART (Labubu) The Monsters: Exciting Macaron Toffee",
+      "searchUrl": "https://www.bing.com/search?q=site%3Awhatnot.com%2Flisting%2F%20%22POPMART%20(Labubu)%20The%20Monsters%3A%20Exciting%20Macaron%20Toffee%22%20sold&count=10",
+      "status": "ok",
+      "candidateCount": 0
+    },
+    {
+      "source": "Mercari US",
+      "target": "POPMART (Labubu) The Monsters: Exciting Macaron Chestnut Cocoa",
+      "searchUrl": "https://www.bing.com/search?q=site%3Amercari.com%2Fus%2Fitem%2F%20%22POPMART%20(Labubu)%20The%20Monsters%3A%20Exciting%20Macaron%20Chestnut%20Cocoa%22%20SOLD&count=10",
+      "status": "ok",
+      "candidateCount": 0
+    },
+    {
+      "source": "Whatnot",
+      "target": "POPMART (Labubu) The Monsters: Exciting Macaron Chestnut Cocoa",
+      "searchUrl": "https://www.bing.com/search?q=site%3Awhatnot.com%2Flisting%2F%20%22POPMART%20(Labubu)%20The%20Monsters%3A%20Exciting%20Macaron%20Chestnut%20Cocoa%22%20sold&count=10",
+      "status": "ok",
+      "candidateCount": 0
+    },
+    {
+      "source": "Mercari US",
       "target": "Pop Mart Skullpanda L'impressionnisme (plush pendants) In the Garden (secret)",
       "searchUrl": "https://www.bing.com/search?q=site%3Amercari.com%2Fus%2Fitem%2F%20%22Pop%20Mart%20Skullpanda%20L'impressionnisme%20(plush%20pendants)%20In%20the%20Garden%20(secret)%22%20SOLD&count=10",
       "status": "ok",
@@ -1099,7 +1302,7 @@
       "source": "The Card API",
       "target": "2021-22-panini-contenders-giannis-antetokounmpo-superstar-8",
       "status": "ok",
-      "returnedCount": 0,
+      "returnedCount": 2,
       "acceptedExactSaleCount": 0
     },
     {
