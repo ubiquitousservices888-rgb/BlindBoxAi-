@@ -77,3 +77,30 @@ test('malformed or duplicated attribution falls back safely', () => {
   assert.equal(payload.source, 'youtube');
   assert.equal(payload.utmSource, 'youtube');
 });
+
+test('only allowlisted owner products and unambiguous checkout parameters are accepted', () => {
+  for (const href of [
+    'https://ubiquity6.gumroad.com/l/other123',
+    'https://gumroad.com/checkout?product=other123&quantity=1',
+    'https://gumroad.com/checkout?product=bjfpgf&product=fxloos',
+    'https://gumroad.com/checkout?product=bjfpgf&product=bjfpgf',
+    'https://gumroad.com/checkout?product=bjfpgf&quantity=1&quantity=1',
+    'https://gumroad.com/checkout?product=bjfpgf&quantity=2',
+    'https://gumroad.com/checkout?product=bjfpgf&unknown=1',
+  ]) {
+    assert.equal(gumroadProductId(href), null, href);
+    assert.equal(resolve({ href }), null, href);
+  }
+  assert.equal(gumroadProductId('https://gumroad.com/checkout?product=fxloos'), 'fxloos');
+  assert.equal(gumroadProductId('https://gumroad.com/checkout?quantity=1&product=fxloos'), 'fxloos');
+});
+
+test('reserved source sentinels never mask meaningful UTM or direct attribution', () => {
+  for (const sentinel of ['none', 'page', 'site']) {
+    const tagged = resolve({ search: `?source=${sentinel}&utm_source=youtube` });
+    assert.equal(tagged.source, 'youtube');
+    const untagged = resolve({ search: `?source=${sentinel}&utm_source=${sentinel}` });
+    assert.equal(untagged.source, 'direct');
+    assert.equal(untagged.utmSource, undefined);
+  }
+});
