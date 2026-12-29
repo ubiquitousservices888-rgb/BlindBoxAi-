@@ -275,10 +275,11 @@ export default function CoreAnalytics() {
         return;
       }
       if (anchor.hasAttribute("data-bb-gumroad-product")) {
+        if (event.isTrusted !== true || !allowed || !isAnalyticsConsentGranted()) return;
         const payload = gumroadClickPayload({
           href, marker: anchor.getAttribute("data-bb-gumroad-product"),
           pathname: window.location.pathname, search: window.location.search,
-          trusted: event.isTrusted, consent: allowed && isAnalyticsConsentGranted(),
+          trusted: true, consent: true,
           vertical: currentAttribution(window.location.pathname).vertical,
         });
         if (payload) {

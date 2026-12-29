@@ -40,8 +40,16 @@ test("each verified Gumroad URL stays paired with its exact product ID, title, p
   ]);
   assert.match(purchaseEmbed, /className="gumroad-product-embed"/);
   assert.match(purchaseEmbed, /data-gumroad-product-id=\{product\.id\}/);
-  assert.match(purchaseEmbed, /href=\{product\.url\}/);
-  assert.equal((purchaseEmbed.match(/data-bb-gumroad-product="true"/g) || []).length, 2);
+  const links = [...purchaseEmbed.matchAll(/<a\s+href=\{product\.url\}[^>]*>/g)];
+  assert.equal(links.length, 2);
+  for (const [tag] of links) {
+    assert.match(tag, /data-bb-gumroad-product="true"/);
+    assert.match(tag, /target="_blank"/);
+    assert.match(tag, /rel="noopener noreferrer"/);
+  }
+  const productSection = purchaseEmbed.slice(purchaseEmbed.indexOf("{PRODUCTS.map"), purchaseEmbed.indexOf("</section>", purchaseEmbed.indexOf("{PRODUCTS.map")));
+  assert.match(productSection, /<a\s+href=\{product\.url\}[^>]*data-bb-gumroad-product="true"[^>]*>[\s\S]*?<\/a>\s*\{enabled \? \(\s*<div\s+className="gumroad-product-embed"/);
+  assert.match(productSection, /className="gumroad-product-embed"[\s\S]*?<\/div>\s*\) : null\}/);
   assert.match(purchaseEmbed, /\{product\.price\} · \{product\.format\}/);
   assert.match(purchaseEmbed, /\{product\.cta\} on Gumroad/);
 });

@@ -59,6 +59,11 @@ export async function POST(request) {
   if (utmMedium) metadata.utmMedium = utmMedium;
   if (utmCampaign) metadata.utmCampaign = utmCampaign;
   if (utmContent) metadata.utmContent = utmContent;
+  // Persist exact owner-product click intent in the existing JSON metadata column.
+  // Client-supplied IDs are diagnostic only, never proof of an order or delivery.
+  const productId = eventName === "commerce_intent_click" && body?.destination === "gumroad_direct" &&
+    (body?.product_id === "bjfpgf" || body?.product_id === "fxloos") ? body.product_id : null;
+  if (productId) metadata.product_id = productId;
   // Browser-supplied flags must never establish a confirmed signup.
   // Only the owned /api/waitlist storage path can set trusted confirmation metadata.
 
@@ -73,7 +78,7 @@ export async function POST(request) {
     path: cleanDimension(body?.path, 140),
     source: cleanDimension(body?.source),
     destination: cleanDimension(body?.destination, 60),
-    product_id: cleanDimension(body?.product_id, 32),
+    product_id: productId,
     campaign,
     contentId: cleanDimension(body?.contentId) || campaign,
     vertical: cleanDimension(body?.vertical, 20),

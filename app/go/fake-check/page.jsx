@@ -1,12 +1,10 @@
 import Link from "next/link";
 import FakeCheckGumroadEmbeds from "../../_components/FakeCheckGumroadEmbeds";
 
-// Owned landing route for video/social viewers. Reads campaign attribution
-// per request so tagged links keep source/campaign through to Gumroad clicks.
+// Owned landing route for video/social viewers. CoreAnalytics reads campaign
+// query parameters on the client; no forced request-time rendering is needed.
 // Product facts below mirror the live Gumroad listings checked 2026-12-25;
 // re-verify price/format before reusing this copy in a campaign.
-export const dynamic = "force-dynamic";
-
 export const metadata = {
   title: "Fake-Check Field Guide — Pop Mart + Pokémon checks | BlindBoxAI",
   description:

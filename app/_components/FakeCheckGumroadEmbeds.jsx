@@ -110,6 +110,9 @@ function RouteScopedPreviews({ pathname }) {
             <p style={{ fontSize: 13, margin: "0 0 10px", color: "var(--muted)" }}>
               {product.price} · {product.format}
             </p>
+            <a href={product.url} target="_blank" rel="noopener noreferrer" data-bb-gumroad-product="true" style={{ display: "inline-block", border: "1px solid var(--verify)", borderRadius: 8, background: "var(--verify)", color: "#fff", padding: "10px 14px", fontWeight: 600, textDecoration: "none" }}>
+              {product.cta} on Gumroad
+            </a>
             {enabled ? (
               <div
                 className="gumroad-product-embed"
@@ -117,14 +120,10 @@ function RouteScopedPreviews({ pathname }) {
                 data-testid={`gumroad-inline-${product.id}`}
               >
                 <a href={product.url} target="_blank" rel="noopener noreferrer" data-bb-gumroad-product="true" style={{ display: "inline-block", border: "1px solid var(--verify)", borderRadius: 8, background: "var(--verify)", color: "#fff", padding: "10px 14px", fontWeight: 600, textDecoration: "none" }}>
-                  {product.cta} on Gumroad
+                  View {product.title} on Gumroad
                 </a>
               </div>
-            ) : (
-              <a href={product.url} target="_blank" rel="noopener noreferrer" data-bb-gumroad-product="true" style={{ display: "inline-block", border: "1px solid var(--verify)", borderRadius: 8, background: "var(--verify)", color: "#fff", padding: "10px 14px", fontWeight: 600, textDecoration: "none" }}>
-                {product.cta} on Gumroad
-              </a>
-            )}
+            ) : null}
           </section>
         ))}
       </div>
