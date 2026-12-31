@@ -25,7 +25,9 @@ function durationLabel(value) {
 }
 
 export default function DashboardClient() {
-  const [code, setCode] = useState("");
+  const codeInput = useRef(null);
+  const [ready, setReady] = useState(false);
+  useEffect(() => { setReady(true); }, []);
   const [activeCode, setActiveCode] = useState("");
   const [snapshot, setSnapshot] = useState(null);
   const [error, setError] = useState("");
@@ -52,12 +54,14 @@ export default function DashboardClient() {
   async function load(token, announce = false) {
     if (!token || requestInFlight.current) return false;
     requestInFlight.current = true;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20_000);
     setBusy(true);
     setError("");
     try {
       const headers = { Authorization: `Bearer ${token}` };
       if (etagRef.current) headers["If-None-Match"] = etagRef.current;
-      const response = await fetch("/api/owner/dashboard", { headers, cache: "no-store" });
+      const response = await fetch("/api/owner/dashboard", { headers, cache: "no-store", signal: controller.signal });
       if (response.status === 304) return true;
       if (!response.ok) {
         if (response.status === 401) {
@@ -71,7 +75,8 @@ export default function DashboardClient() {
           setReviewMessage("");
           setActiveCode("");
         }
-        throw new Error(response.status === 401 ? "Invalid owner code." : "Dashboard unavailable.");
+        setError(response.status === 401 ? "Invalid owner code." : "Dashboard unavailable. Please try again.");
+        return false;
       }
       const data = await response.json();
       if (announce && snapshotRef.current && "Notification" in window && Notification.permission === "granted") {
@@ -94,10 +99,13 @@ export default function DashboardClient() {
       snapshotRef.current = data;
       setSnapshot(data);
       return true;
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Dashboard unavailable.");
+    } catch {
+      setError(controller.signal.aborted
+        ? "Dashboard timed out. Check your connection and try again."
+        : "Unable to load the dashboard. Check your connection and try again.");
       return false;
     } finally {
+      clearTimeout(timer);
       requestInFlight.current = false;
       setBusy(false);
     }
@@ -134,7 +142,12 @@ export default function DashboardClient() {
 
   async function unlock(event) {
     event.preventDefault();
-    const token = code.trim();
+    // Autofill can update the DOM without firing a React change event.
+    const token = codeInput.current.value.trim();
+    if (!token) {
+      setError("Enter your owner access code.");
+      return;
+    }
     etagRef.current = "";
     snapshotRef.current = null;
     seen.current = new Set();
@@ -278,8 +291,9 @@ export default function DashboardClient() {
   if (!snapshot) {
     return (
       <form onSubmit={unlock} style={{ display: "grid", gap: 14, maxWidth: 420 }}>
-        <label style={{ display: "grid", gap: 6 }}><strong>Owner access code</strong><input type="password" value={code} onChange={(event) => setCode(event.target.value)} autoComplete="off" required style={{ padding: 12, fontSize: 16 }} /></label>
-        <button disabled={busy} style={{ padding: 13, fontWeight: 700 }}>{busy ? "Opening…" : "Open dashboard"}</button>
+        <label style={{ display: "grid", gap: 6 }}><strong>Owner access code</strong><input type="password" ref={codeInput} disabled={!ready || busy} autoComplete="off" required style={{ padding: 12, fontSize: 16 }} /></label>
+        <button type="submit" disabled={!ready || busy} style={{ padding: 13, fontWeight: 700 }}>{!ready ? "Preparing sign-in…" : busy ? "Opening…" : "Open dashboard"}</button>
+        {!ready && <p role="status">If sign-in stays disabled, check your connection and reload this page with JavaScript enabled.</p>}
         {error ? <p role="alert" style={{ color: "crimson" }}>{error}</p> : null}
       </form>
     );
@@ -311,9 +325,6 @@ export default function DashboardClient() {
     <ControlPanel activeCode={activeCode} />
     <section style={{ border: "1px solid currentColor", borderRadius: 12, padding: 16 }}>
       <h2 style={{ marginTop: 0 }}>Owner video control</h2>
-      <a href="/media-upload" style={{ display: "inline-block", padding: "15px 18px", border: 0, borderRadius: 10, background: "#facc15", color: "#111827", fontSize: 17, fontWeight: 800, textDecoration: "none" }}>
-        OPEN SAFE VIDEO UPLOADER
-      </a>
       <p style={{ opacity: 0.75, marginBottom: 0 }}>Watch the staged video, then request a draft for each destination. Rights, audience and disclosure must already be recorded in signed review evidence. Review and release each draft in Buffer.</p>
       <p><a href="https://publish.buffer.com/">Open Buffer</a></p>
       {reviewMessage ? <p role="status" style={{ fontWeight: 700 }}>{reviewMessage}</p> : null}
