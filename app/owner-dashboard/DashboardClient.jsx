@@ -6,6 +6,19 @@ import ControlPanel from "./ControlPanel";
 
 const REFRESH_INTERVAL_MS = 30_000;
 
+function startRequest() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20_000);
+  return {
+    signal: controller.signal,
+    finish: () => clearTimeout(timer),
+    cancel() {
+      clearTimeout(timer);
+      controller.abort();
+    },
+  };
+}
+
 function when(value) {
   if (!value) return "—";
   const date = new Date(value);
@@ -46,39 +59,64 @@ export default function DashboardClient() {
   const seen = useRef(new Set());
   const snapshotRef = useRef(null);
   const etagRef = useRef("");
-  const requestInFlight = useRef(false);
-  const reviewQueueRequestInFlight = useRef(false);
+  const requestInFlight = useRef(null);
+  const reviewQueueRequestInFlight = useRef(null);
   const reviewQueueRefreshPending = useRef(false);
   const epnFileInput = useRef(null);
 
+  function cancelRequests() {
+    ownerSession.current++;
+    reviewQueueRefreshPending.current = false;
+    requestInFlight.current?.cancel();
+    reviewQueueRequestInFlight.current?.cancel();
+    requestInFlight.current = null;
+    reviewQueueRequestInFlight.current = null;
+  }
+
+  useEffect(() => cancelRequests, []);
+
+  function expireSession() {
+    cancelRequests();
+    etagRef.current = "";
+    snapshotRef.current = null;
+    seen.current = new Set();
+    setSnapshot(null);
+    setBusy(false);
+    setDrafts(new Map());
+    setDrafting("");
+    setDeletingReviewId("");
+    setEpnBusy(false);
+    setEpnMessage("");
+    setReviewMessage("");
+    setReviewQueue([]);
+    setReviewQueueError("");
+    setWatchingReviewUrl("");
+    setReviewPlayback({ videoUrl: "", status: "not_started", message: "" });
+    setActiveCode("");
+    setError("Invalid owner code.");
+  }
+
   async function load(token, announce = false) {
     if (!token || requestInFlight.current) return false;
-    requestInFlight.current = true;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 20_000);
+    const request = startRequest();
+    requestInFlight.current = request;
     setBusy(true);
     setError("");
     try {
       const headers = { Authorization: `Bearer ${token}` };
       if (etagRef.current) headers["If-None-Match"] = etagRef.current;
-      const response = await fetch("/api/owner/dashboard", { headers, cache: "no-store", signal: controller.signal });
+      const response = await fetch("/api/owner/dashboard", { headers, cache: "no-store", signal: request.signal });
+      if (requestInFlight.current !== request) return false;
+      request.signal.throwIfAborted();
       if (response.status === 304) return true;
       if (!response.ok) {
-        if (response.status === 401) {
-          etagRef.current = "";
-          snapshotRef.current = null;
-          seen.current = new Set();
-          setSnapshot(null);
-          ownerSession.current++;
-          setDrafts(new Map());
-          setDrafting("");
-          setReviewMessage("");
-          setActiveCode("");
-        }
-        setError(response.status === 401 ? "Invalid owner code." : "Dashboard unavailable. Please try again.");
+        if (response.status === 401) expireSession();
+        else setError("Dashboard unavailable. Please try again.");
         return false;
       }
       const data = await response.json();
+      if (requestInFlight.current !== request) return false;
+      request.signal.throwIfAborted();
       if (announce && snapshotRef.current && "Notification" in window && Notification.permission === "granted") {
         const fresh = [];
         for (const item of data.epnClicks || []) {
@@ -100,14 +138,17 @@ export default function DashboardClient() {
       setSnapshot(data);
       return true;
     } catch {
-      setError(controller.signal.aborted
+      if (requestInFlight.current !== request) return false;
+      setError(request.signal.aborted
         ? "Dashboard timed out. Check your connection and try again."
         : "Unable to load the dashboard. Check your connection and try again.");
       return false;
     } finally {
-      clearTimeout(timer);
-      requestInFlight.current = false;
-      setBusy(false);
+      request.finish();
+      if (requestInFlight.current === request) {
+        requestInFlight.current = null;
+        setBusy(false);
+      }
     }
   }
 
@@ -117,31 +158,55 @@ export default function DashboardClient() {
       reviewQueueRefreshPending.current = true;
       return false;
     }
-    reviewQueueRequestInFlight.current = true;
-    setReviewQueueError("");
+    const request = startRequest();
+    reviewQueueRequestInFlight.current = request;
     try {
       const response = await fetch("/api/owner/review-queue?include=approved", {
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
+        signal: request.signal,
       });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || "Review queue unavailable.");
-      setReviewQueue(Array.isArray(data.items) ? data.items : []);
+      if (reviewQueueRequestInFlight.current !== request) return false;
+      request.signal.throwIfAborted();
+      if (response.status === 401) {
+        expireSession();
+        return false;
+      }
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (reviewQueueRequestInFlight.current !== request) return false;
+      request.signal.throwIfAborted();
+      if (!Array.isArray(data?.items) || data.items.some((item) =>
+        !item || typeof item !== "object" || Array.isArray(item))) {
+        throw new SyntaxError();
+      }
+      setReviewQueue(data.items);
+      setReviewQueueError("");
       return true;
     } catch (cause) {
-      setReviewQueueError(cause instanceof Error ? cause.message : "Review queue unavailable.");
+      if (reviewQueueRequestInFlight.current !== request) return false;
+      setReviewQueue([]);
+      setReviewQueueError(request.signal.aborted
+        ? "Review queue timed out. Try refreshing."
+        : cause instanceof SyntaxError ? "Invalid review queue response." : "Review queue unavailable.");
       return false;
     } finally {
-      reviewQueueRequestInFlight.current = false;
-      if (reviewQueueRefreshPending.current) {
-        reviewQueueRefreshPending.current = false;
-        void loadReviewQueue(token);
+      request.finish();
+      // A cancelled request must never release a newer session's request.
+      if (reviewQueueRequestInFlight.current === request) {
+        reviewQueueRequestInFlight.current = null;
+        if (reviewQueueRefreshPending.current) {
+          reviewQueueRefreshPending.current = false;
+          void loadReviewQueue(token);
+        }
       }
     }
   }
 
   async function unlock(event) {
     event.preventDefault();
+    if (!ready || busy || requestInFlight.current) return;
+    const session = ownerSession.current;
     // Autofill can update the DOM without firing a React change event.
     const token = codeInput.current.value.trim();
     if (!token) {
@@ -152,6 +217,7 @@ export default function DashboardClient() {
     snapshotRef.current = null;
     seen.current = new Set();
     const loaded = await load(token, false);
+    if (session !== ownerSession.current) return;
     if (loaded) {
       ownerSession.current++;
       setDrafts(new Map());
@@ -164,7 +230,9 @@ export default function DashboardClient() {
 
   useEffect(() => {
     if (!activeCode || !snapshotRef.current) return undefined;
+    const session = ownerSession.current;
     const timer = setInterval(() => {
+      if (session !== ownerSession.current) return;
       load(activeCode, true);
       loadReviewQueue(activeCode);
     }, REFRESH_INTERVAL_MS);
@@ -233,6 +301,7 @@ export default function DashboardClient() {
 
     setDeletingReviewId(item.researchRunId);
     setError("");
+    const session = ownerSession.current;
     try {
       const response = await fetch("/api/owner/review-queue", {
         method: "DELETE",
@@ -241,6 +310,7 @@ export default function DashboardClient() {
         body: JSON.stringify({ researchRunId: item.researchRunId }),
       });
       const data = await response.json().catch(() => ({}));
+      if (session !== ownerSession.current) return;
       if (!response.ok) throw new Error(data.error || "Unable to delete this review video.");
       if (watchingReviewUrl === item.mediaUrl) {
         setWatchingReviewUrl("");
@@ -250,9 +320,10 @@ export default function DashboardClient() {
       setReviewMessage(`DELETED — "${label}" was removed from the review queue and review-media storage.`);
       await loadReviewQueue(activeCode);
     } catch (cause) {
+      if (session !== ownerSession.current) return;
       setError(cause instanceof Error ? cause.message : "Unable to delete this review video.");
     } finally {
-      setDeletingReviewId("");
+      if (session === ownerSession.current) setDeletingReviewId("");
     }
   }
 
@@ -272,19 +343,22 @@ export default function DashboardClient() {
     }
 
     setEpnBusy(true);
+    const session = ownerSession.current;
     try {
       const form = new FormData();
       form.append("report", file);
       const response = await fetch("/api/owner/epn-report", { method: "POST", headers: { Authorization: `Bearer ${activeCode}` }, body: form, cache: "no-store" });
       const data = await response.json().catch(() => ({}));
+      if (session !== ownerSession.current) return;
       if (!response.ok) throw new Error(data.error || "Unable to import EPN report.");
       setEpnMessage(`EPN connected from report: ${data.orders ?? "orders unavailable"} orders, ${money(data.earnings)} earnings, ${money(data.epc, epnEpcStatus(data.status))} EPC.`);
       etagRef.current = "";
       await load(activeCode, false);
     } catch (cause) {
+      if (session !== ownerSession.current) return;
       setError(cause instanceof Error ? cause.message : "Unable to import EPN report.");
     } finally {
-      setEpnBusy(false);
+      if (session === ownerSession.current) setEpnBusy(false);
     }
   }
 
