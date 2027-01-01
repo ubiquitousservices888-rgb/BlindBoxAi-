@@ -59,8 +59,8 @@ test("phone upload uses owner-authenticated signed storage then enters research 
 });
 
 test("yellow upload remains review-only", () => {
-  assert.match(dashboard, /OPEN SAFE VIDEO UPLOADER/);
-  assert.match(dashboard, /href="\/media-upload"/);
+  const page = fs.readFileSync(new URL("../app/owner-dashboard/page.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(page + dashboard, /OPEN SAFE VIDEO UPLOADER|UPLOAD NEW REVIEW VIDEO|\/media-upload/);
   assert.doesNotMatch(dashboard, /@vercel\/blob|\/api\/media\/review-upload/);
   assert.match(uploadRoute, /media\\\/review/);
   assert.match(uploadRoute, /review_media_upload_completed/);

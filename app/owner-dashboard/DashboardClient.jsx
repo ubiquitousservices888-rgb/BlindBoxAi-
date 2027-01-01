@@ -6,6 +6,19 @@ import ControlPanel from "./ControlPanel";
 
 const REFRESH_INTERVAL_MS = 30_000;
 
+function startRequest() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20_000);
+  return {
+    signal: controller.signal,
+    finish: () => clearTimeout(timer),
+    cancel() {
+      clearTimeout(timer);
+      controller.abort();
+    },
+  };
+}
+
 function when(value) {
   if (!value) return "—";
   const date = new Date(value);
@@ -25,7 +38,9 @@ function durationLabel(value) {
 }
 
 export default function DashboardClient() {
-  const [code, setCode] = useState("");
+  const codeInput = useRef(null);
+  const [ready, setReady] = useState(false);
+  useEffect(() => { setReady(true); }, []);
   const [activeCode, setActiveCode] = useState("");
   const [snapshot, setSnapshot] = useState(null);
   const [error, setError] = useState("");
@@ -44,36 +59,64 @@ export default function DashboardClient() {
   const seen = useRef(new Set());
   const snapshotRef = useRef(null);
   const etagRef = useRef("");
-  const requestInFlight = useRef(false);
-  const reviewQueueRequestInFlight = useRef(false);
+  const requestInFlight = useRef(null);
+  const reviewQueueRequestInFlight = useRef(null);
   const reviewQueueRefreshPending = useRef(false);
   const epnFileInput = useRef(null);
 
+  function cancelRequests() {
+    ownerSession.current++;
+    reviewQueueRefreshPending.current = false;
+    requestInFlight.current?.cancel();
+    reviewQueueRequestInFlight.current?.cancel();
+    requestInFlight.current = null;
+    reviewQueueRequestInFlight.current = null;
+  }
+
+  useEffect(() => cancelRequests, []);
+
+  function expireSession() {
+    cancelRequests();
+    etagRef.current = "";
+    snapshotRef.current = null;
+    seen.current = new Set();
+    setSnapshot(null);
+    setBusy(false);
+    setDrafts(new Map());
+    setDrafting("");
+    setDeletingReviewId("");
+    setEpnBusy(false);
+    setEpnMessage("");
+    setReviewMessage("");
+    setReviewQueue([]);
+    setReviewQueueError("");
+    setWatchingReviewUrl("");
+    setReviewPlayback({ videoUrl: "", status: "not_started", message: "" });
+    setActiveCode("");
+    setError("Invalid owner code.");
+  }
+
   async function load(token, announce = false) {
     if (!token || requestInFlight.current) return false;
-    requestInFlight.current = true;
+    const request = startRequest();
+    requestInFlight.current = request;
     setBusy(true);
     setError("");
     try {
       const headers = { Authorization: `Bearer ${token}` };
       if (etagRef.current) headers["If-None-Match"] = etagRef.current;
-      const response = await fetch("/api/owner/dashboard", { headers, cache: "no-store" });
+      const response = await fetch("/api/owner/dashboard", { headers, cache: "no-store", signal: request.signal });
+      if (requestInFlight.current !== request) return false;
+      request.signal.throwIfAborted();
       if (response.status === 304) return true;
       if (!response.ok) {
-        if (response.status === 401) {
-          etagRef.current = "";
-          snapshotRef.current = null;
-          seen.current = new Set();
-          setSnapshot(null);
-          ownerSession.current++;
-          setDrafts(new Map());
-          setDrafting("");
-          setReviewMessage("");
-          setActiveCode("");
-        }
-        throw new Error(response.status === 401 ? "Invalid owner code." : "Dashboard unavailable.");
+        if (response.status === 401) expireSession();
+        else setError("Dashboard unavailable. Please try again.");
+        return false;
       }
       const data = await response.json();
+      if (requestInFlight.current !== request) return false;
+      request.signal.throwIfAborted();
       if (announce && snapshotRef.current && "Notification" in window && Notification.permission === "granted") {
         const fresh = [];
         for (const item of data.epnClicks || []) {
@@ -94,12 +137,18 @@ export default function DashboardClient() {
       snapshotRef.current = data;
       setSnapshot(data);
       return true;
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Dashboard unavailable.");
+    } catch {
+      if (requestInFlight.current !== request) return false;
+      setError(request.signal.aborted
+        ? "Dashboard timed out. Check your connection and try again."
+        : "Unable to load the dashboard. Check your connection and try again.");
       return false;
     } finally {
-      requestInFlight.current = false;
-      setBusy(false);
+      request.finish();
+      if (requestInFlight.current === request) {
+        requestInFlight.current = null;
+        setBusy(false);
+      }
     }
   }
 
@@ -109,36 +158,66 @@ export default function DashboardClient() {
       reviewQueueRefreshPending.current = true;
       return false;
     }
-    reviewQueueRequestInFlight.current = true;
+    const request = startRequest();
+    reviewQueueRequestInFlight.current = request;
     setReviewQueueError("");
     try {
       const response = await fetch("/api/owner/review-queue?include=approved", {
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
+        signal: request.signal,
       });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || "Review queue unavailable.");
-      setReviewQueue(Array.isArray(data.items) ? data.items : []);
+      if (reviewQueueRequestInFlight.current !== request) return false;
+      request.signal.throwIfAborted();
+      if (response.status === 401) {
+        expireSession();
+        return false;
+      }
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (reviewQueueRequestInFlight.current !== request) return false;
+      request.signal.throwIfAborted();
+      if (!Array.isArray(data?.items) || data.items.some((item) =>
+        !item || typeof item !== "object" || Array.isArray(item))) {
+        throw new SyntaxError();
+      }
+      setReviewQueue(data.items);
+      setReviewQueueError("");
       return true;
     } catch (cause) {
-      setReviewQueueError(cause instanceof Error ? cause.message : "Review queue unavailable.");
+      if (reviewQueueRequestInFlight.current !== request) return false;
+      setReviewQueueError(request.signal.aborted
+        ? "Review queue timed out. Try refreshing."
+        : cause instanceof SyntaxError ? "Invalid review queue response." : "Review queue unavailable.");
       return false;
     } finally {
-      reviewQueueRequestInFlight.current = false;
-      if (reviewQueueRefreshPending.current) {
-        reviewQueueRefreshPending.current = false;
-        void loadReviewQueue(token);
+      request.finish();
+      // A cancelled request must never release a newer session's request.
+      if (reviewQueueRequestInFlight.current === request) {
+        reviewQueueRequestInFlight.current = null;
+        if (reviewQueueRefreshPending.current) {
+          reviewQueueRefreshPending.current = false;
+          void loadReviewQueue(token);
+        }
       }
     }
   }
 
   async function unlock(event) {
     event.preventDefault();
-    const token = code.trim();
+    if (!ready || busy || requestInFlight.current) return;
+    const session = ownerSession.current;
+    // Autofill can update the DOM without firing a React change event.
+    const token = codeInput.current.value.trim();
+    if (!token) {
+      setError("Enter your owner access code.");
+      return;
+    }
     etagRef.current = "";
     snapshotRef.current = null;
     seen.current = new Set();
     const loaded = await load(token, false);
+    if (session !== ownerSession.current) return;
     if (loaded) {
       ownerSession.current++;
       setDrafts(new Map());
@@ -151,7 +230,9 @@ export default function DashboardClient() {
 
   useEffect(() => {
     if (!activeCode || !snapshotRef.current) return undefined;
+    const session = ownerSession.current;
     const timer = setInterval(() => {
+      if (session !== ownerSession.current) return;
       load(activeCode, true);
       loadReviewQueue(activeCode);
     }, REFRESH_INTERVAL_MS);
@@ -220,6 +301,7 @@ export default function DashboardClient() {
 
     setDeletingReviewId(item.researchRunId);
     setError("");
+    const session = ownerSession.current;
     try {
       const response = await fetch("/api/owner/review-queue", {
         method: "DELETE",
@@ -228,6 +310,7 @@ export default function DashboardClient() {
         body: JSON.stringify({ researchRunId: item.researchRunId }),
       });
       const data = await response.json().catch(() => ({}));
+      if (session !== ownerSession.current) return;
       if (!response.ok) throw new Error(data.error || "Unable to delete this review video.");
       if (watchingReviewUrl === item.mediaUrl) {
         setWatchingReviewUrl("");
@@ -237,9 +320,10 @@ export default function DashboardClient() {
       setReviewMessage(`DELETED — "${label}" was removed from the review queue and review-media storage.`);
       await loadReviewQueue(activeCode);
     } catch (cause) {
+      if (session !== ownerSession.current) return;
       setError(cause instanceof Error ? cause.message : "Unable to delete this review video.");
     } finally {
-      setDeletingReviewId("");
+      if (session === ownerSession.current) setDeletingReviewId("");
     }
   }
 
@@ -259,27 +343,31 @@ export default function DashboardClient() {
     }
 
     setEpnBusy(true);
+    const session = ownerSession.current;
     try {
       const form = new FormData();
       form.append("report", file);
       const response = await fetch("/api/owner/epn-report", { method: "POST", headers: { Authorization: `Bearer ${activeCode}` }, body: form, cache: "no-store" });
       const data = await response.json().catch(() => ({}));
+      if (session !== ownerSession.current) return;
       if (!response.ok) throw new Error(data.error || "Unable to import EPN report.");
       setEpnMessage(`EPN connected from report: ${data.orders ?? "orders unavailable"} orders, ${money(data.earnings)} earnings, ${money(data.epc, epnEpcStatus(data.status))} EPC.`);
       etagRef.current = "";
       await load(activeCode, false);
     } catch (cause) {
+      if (session !== ownerSession.current) return;
       setError(cause instanceof Error ? cause.message : "Unable to import EPN report.");
     } finally {
-      setEpnBusy(false);
+      if (session === ownerSession.current) setEpnBusy(false);
     }
   }
 
   if (!snapshot) {
     return (
       <form onSubmit={unlock} style={{ display: "grid", gap: 14, maxWidth: 420 }}>
-        <label style={{ display: "grid", gap: 6 }}><strong>Owner access code</strong><input type="password" value={code} onChange={(event) => setCode(event.target.value)} autoComplete="off" required style={{ padding: 12, fontSize: 16 }} /></label>
-        <button disabled={busy} style={{ padding: 13, fontWeight: 700 }}>{busy ? "Opening…" : "Open dashboard"}</button>
+        <label style={{ display: "grid", gap: 6 }}><strong>Owner access code</strong><input type="password" ref={codeInput} disabled={!ready || busy} autoComplete="off" required style={{ padding: 12, fontSize: 16 }} /></label>
+        <button type="submit" disabled={!ready || busy} style={{ padding: 13, fontWeight: 700 }}>{!ready ? "Preparing sign-in…" : busy ? "Opening…" : "Open dashboard"}</button>
+        {!ready && <p role="status">If sign-in stays disabled, check your connection and reload this page with JavaScript enabled.</p>}
         {error ? <p role="alert" style={{ color: "crimson" }}>{error}</p> : null}
       </form>
     );
@@ -311,9 +399,6 @@ export default function DashboardClient() {
     <ControlPanel activeCode={activeCode} />
     <section style={{ border: "1px solid currentColor", borderRadius: 12, padding: 16 }}>
       <h2 style={{ marginTop: 0 }}>Owner video control</h2>
-      <a href="/media-upload" style={{ display: "inline-block", padding: "15px 18px", border: 0, borderRadius: 10, background: "#facc15", color: "#111827", fontSize: 17, fontWeight: 800, textDecoration: "none" }}>
-        OPEN SAFE VIDEO UPLOADER
-      </a>
       <p style={{ opacity: 0.75, marginBottom: 0 }}>Watch the staged video, then request a draft for each destination. Rights, audience and disclosure must already be recorded in signed review evidence. Review and release each draft in Buffer.</p>
       <p><a href="https://publish.buffer.com/">Open Buffer</a></p>
       {reviewMessage ? <p role="status" style={{ fontWeight: 700 }}>{reviewMessage}</p> : null}
