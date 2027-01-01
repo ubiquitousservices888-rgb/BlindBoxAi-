@@ -51,11 +51,16 @@ test("mobile owner sign-in reads autofill and recovers after a stalled request",
 
 test("review queue aborts, retries, coalesces refreshes and expires the session", async ({ page }) => {
   let calls = 0;
+  let pendingRetry;
   await page.route("**/api/owner/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path !== "/api/owner/review-queue") return route.fulfill({ json: { epnClicks: [], notifications: [] } });
     calls++;
     if (calls === 1 || calls === 3) return;
+    if (calls === 2) {
+      pendingRetry = route;
+      return;
+    }
     if (calls === 4) return route.fulfill({ body: "invalid" });
     if (calls === 5) return route.fulfill({ json: { items: null } });
     if (calls === 6) return route.fulfill({ status: 503, body: "offline" });
@@ -75,6 +80,12 @@ test("review queue aborts, retries, coalesces refreshes and expires the session"
   await refresh.click();
   await expect(timeout).toHaveCount(0);
   await expect.poll(() => calls).toBe(2);
+  await pendingRetry.fulfill({ json: { items: [{
+    research_run_id: "fixture-queue", status: "ready_for_review",
+    video_url: "/fixture.mp4", title: "Previously loaded review",
+  }] } });
+  const previous = page.getByText("Previously loaded review", { exact: true }).first();
+  await expect(previous).toBeVisible();
   await refresh.click();
   await expect.poll(() => calls).toBe(3);
   await refresh.click();
@@ -85,12 +96,14 @@ test("review queue aborts, retries, coalesces refreshes and expires the session"
   const malformed = page.getByText(/Invalid review queue response/);
   await expect(malformed).toBeVisible();
   expect(calls).toBe(4);
+  await expect(previous).toBeVisible();
   await refresh.click();
   await expect.poll(() => calls).toBe(5);
   await expect(refresh).toBeEnabled();
   await expect(malformed).toBeVisible();
   await refresh.click();
   await expect(page.getByText(/Review queue unavailable/)).toBeVisible();
+  await expect(previous).toBeVisible();
   await refresh.click();
   await expect(page.getByText("Invalid owner code.")).toBeVisible();
   await expect(page.getByText("Owner video control")).toHaveCount(0);

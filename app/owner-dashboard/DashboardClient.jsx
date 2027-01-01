@@ -160,6 +160,7 @@ export default function DashboardClient() {
     }
     const request = startRequest();
     reviewQueueRequestInFlight.current = request;
+    setReviewQueueError("");
     try {
       const response = await fetch("/api/owner/review-queue?include=approved", {
         headers: { Authorization: `Bearer ${token}` },
@@ -185,7 +186,6 @@ export default function DashboardClient() {
       return true;
     } catch (cause) {
       if (reviewQueueRequestInFlight.current !== request) return false;
-      setReviewQueue([]);
       setReviewQueueError(request.signal.aborted
         ? "Review queue timed out. Try refreshing."
         : cause instanceof SyntaxError ? "Invalid review queue response." : "Review queue unavailable.");
