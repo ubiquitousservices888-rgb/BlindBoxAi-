@@ -1,0 +1,11 @@
+# Disabled pending isolated-runner security review and verified zero-cost inference.
+name: OpenHands proposal safety checkpoint
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  blocked:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo 'OpenHands execution disabled pending independent security and cost verification.'
