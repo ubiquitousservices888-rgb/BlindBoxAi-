@@ -8,10 +8,12 @@ on:
       - 'lib/independent-review-gate.mjs'
       - 'lib/public-rea-study.mjs'
       - 'lib/durable-checkpoint-coordinator.mjs'
+      - 'lib/isolated-repair-executor.mjs'
       - 'tests/issue-resolution-agent.test.mjs'
       - 'tests/independent-review-gate.test.mjs'
       - 'tests/public-rea-study.test.mjs'
       - 'tests/durable-checkpoint-coordinator.test.mjs'
+      - 'tests/isolated-repair-executor.test.mjs'
       - '.github/workflows/governance-core-verification.yml'
   push:
     paths:
@@ -21,10 +23,12 @@ on:
       - 'lib/independent-review-gate.mjs'
       - 'lib/public-rea-study.mjs'
       - 'lib/durable-checkpoint-coordinator.mjs'
+      - 'lib/isolated-repair-executor.mjs'
       - 'tests/issue-resolution-agent.test.mjs'
       - 'tests/independent-review-gate.test.mjs'
       - 'tests/public-rea-study.test.mjs'
       - 'tests/durable-checkpoint-coordinator.test.mjs'
+      - 'tests/isolated-repair-executor.test.mjs'
       - '.github/workflows/governance-core-verification.yml'
 permissions:
   contents: read
@@ -42,4 +46,5 @@ jobs:
       - run: node --check lib/independent-review-gate.mjs
       - run: node --check lib/public-rea-study.mjs
       - run: node --check lib/durable-checkpoint-coordinator.mjs
-      - run: node --test tests/ai-governance-core.test.mjs tests/issue-resolution-agent.test.mjs tests/independent-review-gate.test.mjs tests/public-rea-study.test.mjs tests/durable-checkpoint-coordinator.test.mjs
+      - run: node --check lib/isolated-repair-executor.mjs
+      - run: node --test tests/ai-governance-core.test.mjs tests/issue-resolution-agent.test.mjs tests/independent-review-gate.test.mjs tests/public-rea-study.test.mjs tests/durable-checkpoint-coordinator.test.mjs tests/isolated-repair-executor.test.mjs
