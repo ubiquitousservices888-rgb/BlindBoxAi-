@@ -1,0 +1,50 @@
+name: Governance core verification
+on:
+  pull_request:
+    paths:
+      - 'lib/ai-governance-core.mjs'
+      - 'tests/ai-governance-core.test.mjs'
+      - 'lib/issue-resolution-agent.mjs'
+      - 'lib/independent-review-gate.mjs'
+      - 'lib/public-rea-study.mjs'
+      - 'lib/durable-checkpoint-coordinator.mjs'
+      - 'lib/isolated-repair-executor.mjs'
+      - 'tests/issue-resolution-agent.test.mjs'
+      - 'tests/independent-review-gate.test.mjs'
+      - 'tests/public-rea-study.test.mjs'
+      - 'tests/durable-checkpoint-coordinator.test.mjs'
+      - 'tests/isolated-repair-executor.test.mjs'
+      - '.github/workflows/governance-core-verification.yml'
+  push:
+    paths:
+      - 'lib/ai-governance-core.mjs'
+      - 'tests/ai-governance-core.test.mjs'
+      - 'lib/issue-resolution-agent.mjs'
+      - 'lib/independent-review-gate.mjs'
+      - 'lib/public-rea-study.mjs'
+      - 'lib/durable-checkpoint-coordinator.mjs'
+      - 'lib/isolated-repair-executor.mjs'
+      - 'tests/issue-resolution-agent.test.mjs'
+      - 'tests/independent-review-gate.test.mjs'
+      - 'tests/public-rea-study.test.mjs'
+      - 'tests/durable-checkpoint-coordinator.test.mjs'
+      - 'tests/isolated-repair-executor.test.mjs'
+      - '.github/workflows/governance-core-verification.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --check lib/ai-governance-core.mjs
+      - run: node --check lib/issue-resolution-agent.mjs
+      - run: node --check lib/independent-review-gate.mjs
+      - run: node --check lib/public-rea-study.mjs
+      - run: node --check lib/durable-checkpoint-coordinator.mjs
+      - run: node --check lib/isolated-repair-executor.mjs
+      - run: node --test tests/ai-governance-core.test.mjs tests/issue-resolution-agent.test.mjs tests/independent-review-gate.test.mjs tests/public-rea-study.test.mjs tests/durable-checkpoint-coordinator.test.mjs tests/isolated-repair-executor.test.mjs
