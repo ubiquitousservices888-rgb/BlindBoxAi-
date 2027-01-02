@@ -5,14 +5,18 @@ on:
       - 'lib/ai-governance-core.mjs'
       - 'tests/ai-governance-core.test.mjs'
       - 'lib/issue-resolution-agent.mjs'
+      - 'lib/independent-review-gate.mjs'
       - 'tests/issue-resolution-agent.test.mjs'
+      - 'tests/independent-review-gate.test.mjs'
       - '.github/workflows/governance-core-verification.yml'
   push:
     paths:
       - 'lib/ai-governance-core.mjs'
       - 'tests/ai-governance-core.test.mjs'
       - 'lib/issue-resolution-agent.mjs'
+      - 'lib/independent-review-gate.mjs'
       - 'tests/issue-resolution-agent.test.mjs'
+      - 'tests/independent-review-gate.test.mjs'
       - '.github/workflows/governance-core-verification.yml'
 permissions:
   contents: read
@@ -27,4 +31,5 @@ jobs:
           node-version: '24'
       - run: node --check lib/ai-governance-core.mjs
       - run: node --check lib/issue-resolution-agent.mjs
-      - run: node --test tests/ai-governance-core.test.mjs tests/issue-resolution-agent.test.mjs
+      - run: node --check lib/independent-review-gate.mjs
+      - run: node --test tests/ai-governance-core.test.mjs tests/issue-resolution-agent.test.mjs tests/independent-review-gate.test.mjs
