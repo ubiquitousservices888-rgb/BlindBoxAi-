@@ -1,0 +1,38 @@
+name: BlindBoxAI unattended release evidence audit
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+concurrency:
+  group: unattended-release-evidence-audit
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Collect current PR 373 evidence (read only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          gh api repos/"$GH_REPO"/pulls/373 > evidence/pr.json
+          HEAD_SHA="$(jq -r '.head.sha' evidence/pr.json)"
+          gh api "repos/$GH_REPO/commits/$HEAD_SHA/check-runs?per_page=100" > evidence/checks.json
+          gh api "repos/$GH_REPO/pulls/373/reviews?per_page=100" > evidence/reviews.json
+          jq -n --arg sha "$HEAD_SHA" --arg timestamp "$(date -u +%FT%TZ)" \
+            --slurpfile pr evidence/pr.json --slurpfile checks evidence/checks.json --slurpfile reviews evidence/reviews.json \
+            '{timestamp:$timestamp,head_sha:$sha,pr_state:$pr[0].state,draft:$pr[0].draft,checks_total:($checks[0].total_count // 0),checks_not_success:[$checks[0].check_runs[]? | select(.conclusion != "success") | {name, status, conclusion}],independent_approvals:[$reviews[0][] | select(.state=="APPROVED" and .user.login != $pr[0].user.login) | {reviewer:.user.login,commit_id}],release_authorized:false,note:"Read-only audit. Never merges, deploys, publishes, spends or approves."}' > evidence/summary.json
+          cat evidence/summary.json
+      - name: Retain audit evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: blindboxai-release-evidence-${{ github.run_id }}
+          path: evidence/
+          retention-days: 30
