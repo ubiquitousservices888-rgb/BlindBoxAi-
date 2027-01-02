@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {verifyIndependentReview} from '../lib/independent-review-gate.mjs';
+const sha='a'.repeat(40);
+const valid={author:'developer',reviewer:'independent-reviewer',headSha:sha,reviewedSha:sha,decision:'APPROVED',findings:[],unresolvedThreads:0};
+test('accepts complete independent evidence',()=>assert.equal(verifyIndependentReview(valid).approved,true));
+test('rejects author self-review case-insensitively',()=>assert.equal(verifyIndependentReview({...valid,reviewer:'DEVELOPER'}).approved,false));
+test('rejects stale commit approval',()=>assert.equal(verifyIndependentReview({...valid,reviewedSha:'b'.repeat(40)}).approved,false));
+test('rejects comments without approval',()=>assert.equal(verifyIndependentReview({...valid,decision:'COMMENTED'}).approved,false));
+test('rejects unresolved threads and unknown thread count',()=>{assert.equal(verifyIndependentReview({...valid,unresolvedThreads:1}).approved,false);assert.equal(verifyIndependentReview({...valid,unresolvedThreads:undefined}).approved,false)});
+test('rejects unresolved findings',()=>assert.equal(verifyIndependentReview({...valid,findings:[{id:'F-1',disposition:'open'}]}).approved,false));
+test('rejects missing identity and commit',()=>assert.equal(verifyIndependentReview({}).approved,false));
